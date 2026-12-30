@@ -1,1 +1,53 @@
-# mvp-tiempo-docente
+# Tiempo Docente
+
+MVP de acompañamiento de aula. Permite registrar observaciones con rúbricas, publicar retroalimentación, acordar mejoras, programar nuevas visitas y cerrar el proceso con evidencia del avance.
+
+## Empezar
+
+Node.js 22.13 o superior.
+
+```bash
+npm ci
+cp .env.example .env.local
+npm run dev
+```
+
+Abre http://localhost:3000. Sin variables de Supabase, la aplicación funciona con datos ficticios persistidos en el navegador. Con Supabase configurado, se puede iniciar sesión o explorar la demostración.
+
+Para conectar una base real, completa `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` con el URL y la clave publicable del proyecto. Las migraciones de `supabase/migrations` se ejecutan en orden. El proyecto seleccionado por el propietario ya tiene las migraciones aplicadas. La app utiliza Supabase Auth con correo y contraseña; para confirmar cuentas configura la URL del sitio y las redirecciones permitidas en Authentication → URL Configuration. No se requiere una clave de servicio en el cliente.
+
+## Administración
+
+| Tipo de cuenta | Alcance |
+| --- | --- |
+| Directivo | Administra un colegio; puede editar sus datos. |
+| Privado | Administra múltiples colegios; puede crear, editar y cambiar de colegio. |
+| Organización | Administra múltiples colegios; puede crear, editar y cambiar de colegio. |
+
+El tipo se elige al crear el primer colegio. Cada colegio tiene su catálogo de docentes, cursos, rúbricas y procesos independientes. El administrador actúa como observador en el MVP. Puede registrar el correo de un docente para habilitar su acceso. Un docente ingresa con el mismo correo confirmado, consulta únicamente sus procesos y firma sus acuerdos. El tipo de administración permanece fijo y el correo del observado debe ser distinto del del observador.
+
+## Reglas de negocio
+
+1. El proceso pertenece a un colegio, docente, curso y rúbrica. Solo puede haber un proceso abierto por combinación docente/curso. Las referencias deben pertenecer al mismo colegio.
+2. La rúbrica tiene de 1 a 30 indicadores agrupados por dimensión, cada uno con ponderación entera de 1 a 5. Se utiliza una escala de 0 a 3 (Inicial, En desarrollo, Logrado, Destacado). La rúbrica publicada es reutilizable e inmutable; los procesos conservan la versión utilizada.
+3. Una observación requiere asignatura, fecha y evidencia descriptiva. La fecha debe ser posterior a la visita anterior y no futura. Todos los indicadores deben tener puntuación.
+4. El porcentaje de logro es el resultado redondeado de `100 × sum(puntaje × peso) / sum(3 × peso)`. Las categorías provisionales del MVP son Inicial (0–39%), En desarrollo (40–59%), Logrado (60–79%) y Destacado (80–100%).
+5. Después de cada observación, el observador publica retroalimentación, un acuerdo de mejora y la fecha de la próxima visita (posterior a la observación).
+6. El observador y el docente confirman el mismo registro desde sus cuentas. Se guardan la identidad de la cuenta autenticada y las marcas de tiempo de ambas firmas; ningún actor puede firmar por el otro. El contenido publicado es inmutable. Estas firmas representan aceptación registrada en la aplicación.
+7. El seguimiento se habilita cuando ambas partes firmaron. En la nueva observación se vuelven a medir los mismos indicadores y se evalúa el acuerdo anterior (Pendiente, En progreso o Logrado, con evidencia). El ciclo puede repetirse.
+8. El cierre requiere al menos dos observaciones. El último feedback registra el avance del acuerdo anterior y un acuerdo para el próximo proceso. Ambas firmas cierran el proceso, que queda disponible como historial.
+9. El resumen muestra evolución en puntos porcentuales, avances por indicador y acuerdos logrados sobre acuerdos evaluados. El observador puede comparar con otros procesos del mismo colegio que utilizan la misma rúbrica, tomando el último resultado de cada proceso.
+10. Postgres valida las transiciones y bloquea las mutaciones directas de las tablas. Las operaciones están autorizadas por identidad confirmada y alcance de colegio; RLS limita las consultas. Se serializan la creación de procesos y las transiciones de cada ciclo.
+
+## Validación
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+La prueba SQL en `supabase/tests/accompaniment.sql` ejecuta un escenario integrado con cuentas sintéticas y revierte todos los registros al finalizar. Ejecutar como administrador SQL del proyecto.
+
+El MVP usa Next.js, TypeScript y Supabase (Postgres y Auth). La interfaz en español utiliza una navegación lateral y tablas minimalistas, con formularios laterales.
