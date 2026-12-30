@@ -1,9 +1,15 @@
 export type Role = "observer" | "teacher";
-export type AdminType = "directivo" | "privado" | "organizacion";
-export type Admin = { user_id: string; type: AdminType };
-export const adminLabels: Record<AdminType, string> = { directivo: "Directivo", privado: "Revisor privado", organizacion: "Organización" };
-export type School = { id: string; name: string; owner_id: string; rbd: string | null; commune: string | null };
-export type Teacher = { id: string; school_id: string; name: string; email: string };
+export type ProfileRole = "superadmin" | "directivo" | "privado" | "organizacion" | "docente";
+export type PublicRole = Exclude<ProfileRole, "superadmin">;
+export type ActivationStatus = "pending" | "active" | "disabled";
+export const profileLabels: Record<ProfileRole, string> = { superadmin: "Superadmin", directivo: "Directivo", privado: "Revisor privado", organizacion: "Organización", docente: "Docente" };
+export const activationLabels: Record<ActivationStatus, string> = { pending: "Pendiente", active: "Activo", disabled: "Deshabilitado" };
+export type Profile = { user_id: string; full_name: string; email: string; role: ProfileRole; status: ActivationStatus; organization_name: string | null; created_at: string };
+export type WorkspaceScope = { id: string; kind: "institutional" | "private"; owner_user_id: string | null; name: string; status: "active" | "disabled" };
+export type Membership = { user_id: string; school_id: string; role: "directivo" | "docente"; status: ActivationStatus; created_at: string };
+export type ProfileEvent = { id: string; user_id: string; actor_id: string; school_id: string | null; scope: "profile" | "membership"; previous_status: ActivationStatus | null; new_status: ActivationStatus; reason: string | null; created_at: string };
+export type School = { id: string; name: string; owner_id: string; workspace_id: string; status: "active" | "disabled"; rbd: string | null; commune: string | null };
+export type Teacher = { id: string; school_id: string; name: string; email: string; user_id: string | null };
 export type Course = { id: string; school_id: string; name: string };
 export type Criterion = { id: string; area: string; label: string; weight: number };
 export type Rubric = { id: string; school_id: string; name: string; criteria: Criterion[] };
@@ -16,11 +22,11 @@ export type Visit = {
   prior_evidence: string | null; final: boolean; observer_signed_at: string | null;
   teacher_signed_at: string | null; observer_signed_by: string | null; teacher_signed_by: string | null;
 };
-export type Workspace = { admins: Admin[]; schools: School[]; teachers: Teacher[]; courses: Course[]; rubrics: Rubric[]; cycles: Cycle[]; visits: Visit[] };
+export type Workspace = { profiles: Profile[]; workspaces: WorkspaceScope[]; memberships: Membership[]; events: ProfileEvent[]; schools: School[]; teachers: Teacher[]; courses: Course[]; rubrics: Rubric[]; cycles: Cycle[]; visits: Visit[]; demoCodes?: Record<string, string> };
 export type Actor = { id: string; email: string };
 
 export type Command =
-  | { action: "school"; name: string; admin_type?: AdminType; rbd: string; commune: string }
+  | { action: "school"; name: string; rbd: string; commune: string }
   | { action: "edit_school"; school_id: string; name: string; rbd: string; commune: string }
   | { action: "teacher"; school_id: string; name: string; email: string }
   | { action: "course"; school_id: string; name: string }
@@ -30,7 +36,17 @@ export type Command =
   | { action: "feedback"; visit_id: string; feedback: string; agreement: string; next_on: string | null; prior_progress: Progress | null; prior_evidence: string | null; final: boolean }
   | { action: "sign"; visit_id: string };
 
-export const emptyWorkspace: Workspace = { admins: [], schools: [], teachers: [], courses: [], rubrics: [], cycles: [], visits: [] };
+export const emptyWorkspace: Workspace = { profiles: [], workspaces: [], memberships: [], events: [], schools: [], teachers: [], courses: [], rubrics: [], cycles: [], visits: [] };
+export type HasSchool = { school_id: string; code?: never } | { code: string; school_id?: never };
+export type Registration = { email: string; full_name: string; role: PublicRole; organization_name?: string; school_id?: string; code?: string };
+export type GovernanceCommand =
+  | { action: "claim" }
+  | { action: "complete"; intent: string }
+  | ({ action: "join" } & HasSchool)
+  | { action: "profile_status"; user_id: string; status: "active" | "disabled"; reason?: string }
+  | { action: "membership_status"; user_id: string; school_id: string; status: "active" | "disabled"; reason?: string }
+  | { action: "generate_code" | "revoke_code" | "code_status"; school_id: string };
+export type GovernanceResult = { school_id?: string; code?: string; active?: boolean; error?: string };
 export const levels = ["Inicial", "En desarrollo", "Logrado", "Destacado"];
 export const progressLabels: Record<Progress, string> = { pending: "Pendiente", progress: "En progreso", achieved: "Logrado" };
 export const statusLabels = { new: "Por observar", feedback: "Retroalimentación pendiente", signatures: "Pendiente de firmas", followup: "Seguimiento", closed: "Cerrado" };
@@ -85,15 +101,29 @@ function insist(condition: unknown, message: string): asserts condition {
 }
 
 export function roleFor(data: Workspace, school: School, actor: Actor): Role | null {
-  if (school.owner_id === actor.id) return "observer";
-  return data.teachers.some(teacher => teacher.school_id === school.id && teacher.email.toLowerCase() === actor.email.toLowerCase()) ? "teacher" : null;
+  const profile = data.profiles.find(item => item.user_id === actor.id);
+  const workspace = data.workspaces.find(item => item.id === school.workspace_id);
+  if (profile?.status !== "active" || school.status !== "active" || workspace?.status !== "active") return null;
+  if (workspace.owner_user_id === actor.id && ((workspace.kind === "private" && profile.role === "privado") || (workspace.kind === "institutional" && profile.role === "organizacion"))) return "observer";
+  const membership = data.memberships.find(item => item.user_id === actor.id && item.school_id === school.id && item.status === "active" && item.role === profile.role);
+  if (membership?.role === "directivo" && workspace.kind === "institutional") return "observer";
+  return membership?.role === "docente" ? "teacher" : null;
+}
+
+export function schoolLabel(data: Workspace, school: School) {
+  const workspace = data.workspaces.find(item => item.id === school.workspace_id);
+  return workspace ? `${school.name} · ${workspace.name}${workspace.kind === "private" ? " (privado)" : ""}` : school.name;
+}
+
+export function isSuperadmin(data: Workspace, actor: Actor) {
+  return data.profiles.some(item => item.user_id === actor.id && item.role === "superadmin" && item.status === "active");
 }
 
 export function applyCommand(data: Workspace, actor: Actor, command: Command): Workspace {
   const next = structuredClone(data);
   const id = () => crypto.randomUUID();
   const now = () => new Date().toISOString();
-  const owned = (schoolId: string) => insist(next.schools.some(school => school.id === schoolId && school.owner_id === actor.id), "Solo el observador puede realizar esta acción.");
+  const owned = (schoolId: string) => insist(next.schools.some(school => school.id === schoolId && roleFor(next, school, actor) === "observer"), "Solo el observador puede realizar esta acción.");
   const getCycle = (cycleId: string) => {
     const cycle = next.cycles.find(item => item.id === cycleId);
     insist(cycle, "Proceso inexistente.");
@@ -107,24 +137,23 @@ export function applyCommand(data: Workspace, actor: Actor, command: Command): W
 
   switch (command.action) {
     case "school": {
-      let admin = next.admins.find(item => item.user_id === actor.id);
-      if (!admin) {
-        insist(command.admin_type && command.admin_type in adminLabels, "Selecciona el tipo de administración.");
-        admin = { user_id: actor.id, type: command.admin_type };
-        next.admins.push(admin);
-      }
-      insist(admin.type !== "directivo" || !next.schools.some(school => school.owner_id === actor.id), "Una cuenta directiva puede administrar un solo colegio.");
+      const profile = next.profiles.find(item => item.user_id === actor.id);
+      insist(profile?.status === "active" && ["privado", "organizacion", "superadmin"].includes(profile.role), "Este perfil no puede crear colegios.");
+      const workspace = next.workspaces.find(item => item.owner_user_id === (profile.role === "superadmin" ? null : actor.id) && item.status === "active");
+      insist(workspace, "Espacio de trabajo no habilitado.");
       const name = required(command.name, "Nombre", 120);
-      insist(!next.schools.some(school => school.owner_id === actor.id && school.name.toLowerCase() === name.toLowerCase()), "Este colegio ya existe.");
+      insist(!next.schools.some(school => school.workspace_id === workspace.id && (command.rbd.trim() ? school.rbd === command.rbd.trim() : school.name.toLowerCase() === name.toLowerCase() && (school.commune ?? "") === command.commune.trim())), "Este colegio ya existe.");
+      if (workspace.kind === "institutional" && command.rbd.trim()) insist(!next.schools.some(school => school.rbd === command.rbd.trim() && next.workspaces.some(item => item.id === school.workspace_id && item.kind === "institutional")), "Ya existe un colegio institucional con ese RBD.");
       insist(command.rbd.length <= 30 && command.commune.length <= 100, "Datos del colegio demasiado largos.");
-      next.schools.push({ id: id(), owner_id: actor.id, name, rbd: command.rbd.trim() || null, commune: command.commune.trim() || null });
+      next.schools.push({ id: id(), owner_id: actor.id, workspace_id: workspace.id, status: "active", name, rbd: command.rbd.trim() || null, commune: command.commune.trim() || null });
       break;
     }
     case "edit_school": {
-      owned(command.school_id);
-      const school = next.schools.find(item => item.id === command.school_id)!;
+      const school = next.schools.find(item => item.id === command.school_id);
+      insist(school, "Colegio inexistente.");
+      insist(roleFor(next, school, actor) === "observer" || (isSuperadmin(next, actor) && next.workspaces.some(item => item.id === school.workspace_id && item.kind === "institutional")), "Solo el observador puede realizar esta acción.");
       const name = required(command.name, "Nombre", 120);
-      insist(!next.schools.some(item => item.id !== school.id && item.owner_id === actor.id && item.name.toLowerCase() === name.toLowerCase()), "Este colegio ya existe.");
+      insist(!next.schools.some(item => item.id !== school.id && item.workspace_id === school.workspace_id && (command.rbd.trim() ? item.rbd === command.rbd.trim() : item.name.toLowerCase() === name.toLowerCase() && (item.commune ?? "") === command.commune.trim())), "Este colegio ya existe.");
       insist(command.rbd.length <= 30 && command.commune.length <= 100, "Datos del colegio demasiado largos.");
       Object.assign(school, { name, rbd: command.rbd.trim() || null, commune: command.commune.trim() || null });
       break;
@@ -135,7 +164,7 @@ export function applyCommand(data: Workspace, actor: Actor, command: Command): W
       insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), "Ingresa un correo válido.");
       insist(email !== actor.email.toLowerCase(), "El observado debe ser una persona distinta del observador.");
       insist(!next.teachers.some(item => item.school_id === command.school_id && item.email === email), "Este correo ya está registrado.");
-      next.teachers.push({ id: id(), school_id: command.school_id, name: required(command.name, "Nombre", 120), email });
+      next.teachers.push({ id: id(), school_id: command.school_id, name: required(command.name, "Nombre", 120), email, user_id: null });
       break;
     }
     case "course": {
@@ -210,13 +239,13 @@ export function applyCommand(data: Workspace, actor: Actor, command: Command): W
       const cycle = getCycle(visit.cycle_id);
       const school = next.schools.find(item => item.id === cycle.school_id)!;
       insist(visit.feedback !== null, "Primero publica la retroalimentación.");
-      if (school.owner_id === actor.id) {
+      if (roleFor(next, school, actor) === "observer") {
         insist(!visit.observer_signed_at, "Ya firmaste esta retroalimentación.");
         visit.observer_signed_at = now();
         visit.observer_signed_by = actor.id;
       } else {
         const teacher = next.teachers.find(item => item.id === cycle.teacher_id)!;
-        insist(teacher.email.toLowerCase() === actor.email.toLowerCase(), "Solo el docente observado puede firmar.");
+        insist(teacher.user_id === actor.id && roleFor(next, school, actor) === "teacher", "Solo el docente observado puede firmar.");
         insist(!visit.teacher_signed_at, "Ya firmaste esta retroalimentación.");
         visit.teacher_signed_at = now();
         visit.teacher_signed_by = actor.id;

@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { adminLabels, defaultCriteria, levels, progressLabels, today, type AdminType, type Command, type Criterion, type Cycle, type Progress, type Rubric, type School, type Visit, type Workspace } from "../lib/domain";
+import { defaultCriteria, levels, progressLabels, today, type Command, type Criterion, type Cycle, type Progress, type Rubric, type School, type Visit, type Workspace } from "../lib/domain";
 
 export type FormKind = "school" | "edit_school" | "teacher" | "course" | "rubric" | "cycle" | "observe" | "feedback" | "sign";
 type Props = {
-  kind: FormKind; data: Workspace; school?: School; adminType?: AdminType; cycle?: Cycle; visit?: Visit;
+  kind: FormKind; data: Workspace; school?: School; cycle?: Cycle; visit?: Visit;
   previous?: Visit; busy: boolean; error: string; onClose: () => void; onSubmit: (command: Command) => Promise<void>;
 };
 const titles: Record<FormKind, string> = {
@@ -40,12 +40,11 @@ function ScoreFields({ rubric, scores, setScores }: { rubric: Rubric; scores: Re
   </fieldset>)}</div>;
 }
 
-export function ActionForm({ kind, data, school, adminType, cycle, visit, previous, busy, error, onClose, onSubmit }: Props) {
+export function ActionForm({ kind, data, school, cycle, visit, previous, busy, error, onClose, onSubmit }: Props) {
   const [criteria, setCriteria] = useState<Criterion[]>(defaultCriteria.map(item => ({ ...item })));
   const [scores, setScores] = useState<Record<string, number>>({});
   const [final, setFinal] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
-  const [selectedAdmin, setSelectedAdmin] = useState<AdminType>("directivo");
   const rubric = data.rubrics.find(item => item.id === cycle?.rubric_id);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -54,7 +53,7 @@ export function ActionForm({ kind, data, school, adminType, cycle, visit, previo
     const schoolId = school?.id ?? "";
     let command: Command;
     switch (kind) {
-      case "school": command = { action: kind, name: val(form, "name"), admin_type: adminType ?? selectedAdmin, rbd: val(form, "rbd"), commune: val(form, "commune") }; break;
+      case "school": command = { action: kind, name: val(form, "name"), rbd: val(form, "rbd"), commune: val(form, "commune") }; break;
       case "edit_school": command = { action: kind, school_id: schoolId, name: val(form, "name"), rbd: val(form, "rbd"), commune: val(form, "commune") }; break;
       case "teacher": command = { action: kind, school_id: schoolId, name: val(form, "name"), email: val(form, "email") }; break;
       case "course": command = { action: kind, school_id: schoolId, name: val(form, "name") }; break;
@@ -72,14 +71,13 @@ export function ActionForm({ kind, data, school, adminType, cycle, visit, previo
       <div className="drawer-head"><div><small className="muted">{school?.name ?? "Administración"}</small><h2 id="drawer-title">{titles[kind]}</h2></div><button type="button" aria-label="Cerrar" className="icon-button" disabled={busy} onClick={onClose}>×</button></div>
       <form onSubmit={submit} className="drawer-form">
         {(kind === "school" || kind === "edit_school") && <>
-          {kind === "school" && !adminType && <Field label="Tipo de administración" hint={selectedAdmin === "directivo" ? "Administra un único colegio." : "Administra un listado de colegios independientes."}><select value={selectedAdmin} onChange={e => setSelectedAdmin(e.target.value as AdminType)}>{Object.entries(adminLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>}
           <Field label="Nombre del colegio"><input name="name" required maxLength={120} defaultValue={kind === "edit_school" ? school?.name : ""} placeholder="Colegio Los Alerces" /></Field>
           <Field label="RBD (opcional)"><input name="rbd" maxLength={30} defaultValue={kind === "edit_school" ? school?.rbd ?? "" : ""} /></Field>
           <Field label="Comuna (opcional)"><input name="commune" maxLength={100} defaultValue={kind === "edit_school" ? school?.commune ?? "" : ""} /></Field>
         </>}
         {kind === "teacher" && <>
           <Field label="Nombre completo"><input name="name" required maxLength={120} placeholder="Nombre y apellido" /></Field>
-          <Field label="Correo del docente" hint="El docente podrá entrar con este correo confirmado y firmar sus propios acuerdos."><input name="email" type="email" required maxLength={254} placeholder="docente@colegio.cl" /></Field>
+          <Field label="Correo del docente" hint="La ficha se vincula a su cuenta cuando se apruebe su solicitud de acceso al colegio."><input name="email" type="email" required maxLength={254} placeholder="docente@colegio.cl" /></Field>
         </>}
         {kind === "course" && <Field label="Nombre del curso"><input name="name" required maxLength={80} placeholder="7° Básico A" /></Field>}
         {kind === "rubric" && <>

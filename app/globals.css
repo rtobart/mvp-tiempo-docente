@@ -208,3 +208,23 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
   .schedule-row { grid-template-columns: 95px minmax(0, 1fr) 12px; gap: 7px; }
   .drawer-head, .drawer-form { padding-left: 16px; padding-right: 16px; }
 }
+
+.status-active { color: #3a6f4e; background: #e7f1e8; }
+.status-pending { color: #92712d; background: #f6eedc; }
+.status-disabled { color: #a33d3b; background: #f9e6e4; }
+.table-subtext { display: block; color: var(--muted); margin-top: 3px; }
+.governance-filters { flex-wrap: wrap; }
+.governance-filters select { max-width: 320px; }
+.school-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr)); }
+.private-code { display: grid; gap: 9px; border-top: 1px solid var(--line); padding-top: 12px; }
+.private-code strong { font-size: 12px; }
+.code-display { display: grid; gap: 8px; padding: 10px; background: var(--accent-soft); border-radius: 5px; }
+.code-display code { font-size: 13px; font-weight: 600; word-break: break-all; user-select: all; }
+.membership-list { display: grid; gap: 8px; margin-top: 14px; }
+.membership-card { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.membership-card small { display: block; margin-top: 4px; }
+.status-card { width: min(620px, 100%); }
+.status-card .section { margin: 8px 0; }
+.join-section { max-width: 500px; }
+.join-section form { margin-top: 15px; }
+.space-picker select { text-overflow: ellipsis; }

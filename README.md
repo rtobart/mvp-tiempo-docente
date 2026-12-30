@@ -20,11 +20,19 @@ Para conectar una base real, completa `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_
 
 | Tipo de cuenta | Alcance |
 | --- | --- |
-| Directivo | Administra un colegio; puede editar sus datos. |
-| Privado | Administra múltiples colegios; puede crear, editar y cambiar de colegio. |
-| Organización | Administra múltiples colegios; puede crear, editar y cambiar de colegio. |
+| Superadmin | Gestiona perfiles globales, solicitudes de membresía y colegios institucionales. |
+| Directivo | Administra el colegio institucional existente elegido al registrarse y aprueba a sus docentes. |
+| Privado | Crea y administra colegios privados, genera códigos y aprueba sus docentes. |
+| Organización | Crea y administra múltiples colegios institucionales y aprueba sus docentes. |
+| Docente | Solicita acceso a múltiples colegios y participa en sus propios acompañamientos cuando cada membresía está activa. |
 
-El tipo se elige al crear el primer colegio. Cada colegio tiene su catálogo de docentes, cursos, rúbricas y procesos independientes. El administrador actúa como observador en el MVP. Puede registrar el correo de un docente para habilitar su acceso. Un docente ingresa con el mismo correo confirmado, consulta únicamente sus procesos y firma sus acuerdos. El tipo de administración permanece fijo y el correo del observado debe ser distinto del del observador.
+Cada cuenta se registra con nombre, correo, contraseña y perfil. Las cuentas nuevas quedan pendientes y deben confirmar su correo. Los directivos eligen un colegio institucional existente; los docentes eligen un colegio institucional o introducen el código de un colegio privado. Un docente utiliza la misma cuenta para solicitar membresías adicionales. El estado global y el de cada membresía se comprueban en Postgres antes de acceder a datos académicos. Solo el superadmin puede activar o deshabilitar globalmente los perfiles; los administradores gestionan las membresías dentro de su ámbito.
+
+Cada instancia de colegio conserva su catálogo de docentes, cursos, rúbricas y procesos independientes, aunque comparta nombre y RBD con un colegio privado de otro espacio. Los códigos privados son reutilizables y el propietario puede renovarlos o revocarlos. La aprobación vincula la ficha docente por UID y colegio, conservando los expedientes existentes. El observador y el docente confirman sus acuerdos desde sus cuentas.
+
+La cuenta inicial de superadmin se autoriza mediante una invitación puntual en `td_private.superadmin_invites` desde una sesión administrativa de base de datos. Al iniciar sesión con su correo confirmado se reclama la invitación una sola vez y se registra la activación. El formulario público contiene exclusivamente los cuatro perfiles ordinarios.
+
+Consulta el [requerimiento de registro y gobernanza](docs/REQUERIMIENTO_REGISTRO_Y_GOBERNANZA.md) para los criterios de aceptación.
 
 ## Reglas de negocio
 

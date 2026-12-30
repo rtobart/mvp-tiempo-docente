@@ -1,33 +1,56 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyCommand, category, cycleVisits, defaultCriteria, emptyWorkspace, scorePercent, statusOf, type Actor, type Workspace } from "./domain.ts";
+import { applyCommand, category, cycleVisits, defaultCriteria, emptyWorkspace, roleFor, scorePercent, statusOf, type Actor, type ProfileRole, type Workspace } from "./domain.ts";
 
 const observer: Actor = { id: "owner", email: "owner@example.cl" };
 const teacher: Actor = { id: "teacher", email: "teacher@example.cl" };
 const other: Actor = { id: "other", email: "other@example.cl" };
+const created_at = "2026-01-01T00:00:00Z";
+
+function fixture(role: ProfileRole): Workspace {
+  return { ...structuredClone(emptyWorkspace), profiles: [
+    { user_id: observer.id, full_name: "Observador", email: observer.email, role, status: "active", organization_name: null, created_at },
+    { user_id: teacher.id, full_name: "Docente", email: teacher.email, role: "docente", status: "active", organization_name: null, created_at },
+  ], workspaces: [{ id: "workspace", kind: role === "privado" ? "private" : "institutional", owner_user_id: role === "directivo" || role === "superadmin" ? null : observer.id, name: "Workspace", status: "active" }] };
+}
 
 function setup(): { data: Workspace; cycleId: string } {
-  let data = applyCommand(emptyWorkspace, observer, { action: "school", admin_type: "directivo", name: "A", rbd: "", commune: "" });
+  let data = applyCommand(fixture("privado"), observer, { action: "school", name: "A", rbd: "", commune: "" });
   const school_id = data.schools[0].id;
   data = applyCommand(data, observer, { action: "teacher", school_id, name: "Docente", email: teacher.email });
+  data.teachers[0].user_id = teacher.id;
+  data.memberships.push({ user_id: teacher.id, school_id, role: "docente", status: "active", created_at });
   data = applyCommand(data, observer, { action: "course", school_id, name: "7A" });
   data = applyCommand(data, observer, { action: "rubric", school_id, name: "Rúbrica", criteria: defaultCriteria });
   data = applyCommand(data, observer, { action: "cycle", school_id, teacher_id: data.teachers[0].id, course_id: data.courses[0].id, rubric_id: data.rubrics[0].id });
   return { data, cycleId: data.cycles[0].id };
 }
 
-test("directivo tiene un colegio y privado u organización administran varios", () => {
-  for (const admin_type of ["directivo", "privado", "organizacion"] as const) {
-    const data = applyCommand(emptyWorkspace, observer, { action: "school", admin_type, name: "Uno", rbd: "", commune: "" });
+test("directivo no crea colegios y privado u organización administran varios", () => {
+  assert.throws(() => applyCommand(fixture("directivo"), observer, { action: "school", name: "Uno", rbd: "", commune: "" }), /no puede crear colegios/);
+  for (const role of ["privado", "organizacion"] as const) {
+    const data = applyCommand(fixture(role), observer, { action: "school", name: "Uno", rbd: "", commune: "" });
     const next = () => applyCommand(data, observer, { action: "school", name: "Dos", rbd: "", commune: "" });
-    if (admin_type === "directivo") assert.throws(next, /un solo colegio/);
-    else {
-      const updated = next();
-      assert.equal(updated.schools.length, 2);
-      assert.equal(updated.admins[0].type, admin_type);
-      assert.throws(() => applyCommand(updated, other, { action: "edit_school", school_id: updated.schools[0].id, name: "Otro", rbd: "", commune: "" }), /Solo el observador/);
-    }
+    const updated = next();
+    assert.equal(updated.schools.length, 2);
+    assert.equal(updated.profiles[0].role, role);
+    assert.throws(() => applyCommand(updated, other, { action: "edit_school", school_id: updated.schools[0].id, name: "Otro", rbd: "", commune: "" }), /Solo el observador/);
   }
+});
+
+test("el estado de membresía es independiente por colegio y el bloqueo global prevalece", () => {
+  const data = applyCommand(fixture("privado"), observer, { action: "school", name: "A", rbd: "", commune: "" });
+  const next = applyCommand(data, observer, { action: "school", name: "B", rbd: "", commune: "" });
+  const [a,b] = next.schools;
+  next.memberships.push({ user_id: teacher.id, school_id: a.id, role: "docente", status: "active", created_at }, { user_id: teacher.id, school_id: b.id, role: "docente", status: "pending", created_at });
+  assert.equal(roleFor(next, a, teacher), "teacher");
+  assert.equal(roleFor(next, b, teacher), null);
+  next.memberships[1].status = "active";
+  next.memberships[0].status = "disabled";
+  assert.equal(roleFor(next, a, teacher), null);
+  assert.equal(roleFor(next, b, teacher), "teacher");
+  next.profiles[1].status = "disabled";
+  assert.equal(roleFor(next, b, teacher), null);
 });
 
 test("puntuación ponderada y categorías", () => {

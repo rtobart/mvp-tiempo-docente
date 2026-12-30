@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
 import { ActionForm, type FormKind } from "./forms";
-import { adminLabels, applyCommand, category, cycleVisits, emptyWorkspace, levels, progressLabels, roleFor, scorePercent, statusLabels, statusOf, type Actor, type Command, type Cycle, type Role, type Rubric, type School, type Visit, type Workspace } from "../lib/domain";
-import { demoData, demoObserver, demoTeacher } from "../lib/demo";
-import { readWorkspace, sendCommand, supabase } from "../lib/supabase";
+import { applyCommand, category, cycleVisits, emptyWorkspace, levels, profileLabels, progressLabels, roleFor, schoolLabel, scorePercent, statusLabels, statusOf, type Actor, type Command, type Cycle, type GovernanceCommand, type ProfileRole, type Role, type Rubric, type School, type Visit, type Workspace } from "../lib/domain";
+import { applyDemoGovernance, demoData, demoDirector, demoObserver, demoOrganization, demoSuperadmin, demoTeacher } from "../lib/demo";
+import { readWorkspace, sendCommand, sendGovernance, supabase } from "../lib/supabase";
+import { AccountStatus, AuthScreen, CompleteRegistration, errorMessage, GovernancePanel, MembershipsView, PrivateCodeControl } from "./governance";
 
-type View = "home" | "cycles" | "teachers" | "courses" | "rubrics" | "schools";
+type View = "home" | "cycles" | "teachers" | "courses" | "rubrics" | "schools" | "governance" | "memberships";
 const nav: { id: View; label: string; icon: string }[] = [
   { id: "home", label: "Resumen", icon: "⌂" },
   { id: "cycles", label: "Acompañamientos", icon: "▤" },
@@ -15,15 +16,8 @@ const nav: { id: View; label: string; icon: string }[] = [
   { id: "courses", label: "Cursos", icon: "▦" },
   { id: "rubrics", label: "Rúbricas", icon: "☷" },
 ];
-const demoKey = "tiempo-docente-demo-v2";
-function errorMessage(error: unknown) {
-  if (error && typeof error === "object" && "message" in error) {
-    const message = String(error.message);
-    if (message.includes("duplicate key")) return "Ya existe un registro con estos datos.";
-    return message;
-  }
-  return "No fue posible completar la operación.";
-}
+const demoKey = "tiempo-docente-demo-v3";
+const demoActors: Record<ProfileRole, Actor> = { superadmin: demoSuperadmin, organizacion: demoOrganization, directivo: demoDirector, privado: demoObserver, docente: demoTeacher };
 function dateLabel(date: string | null) {
   return date ? new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Santiago" }).format(new Date(date.length === 10 ? date + "T12:00:00" : date)) : "—";
 }
@@ -38,40 +32,6 @@ function Badge({ status }: { status: keyof typeof statusLabels }) {
 function Metric({ label, value, caption }: { label: string; value: string | number; caption: string }) {
   return <div className="metric"><p>{label}</p><strong>{value}</strong><small>{caption}</small></div>;
 }
-function Auth({ onDemo }: { onDemo: () => void }) {
-  const [signup, setSignup] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    const email = String(values.get("email")).trim();
-    const password = String(values.get("password"));
-    setBusy(true); setMessage(""); setError(false);
-    try {
-      const result = signup
-        ? await supabase!.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } })
-        : await supabase!.auth.signInWithPassword({ email, password });
-      if (result.error) throw result.error;
-      if (signup && !result.data.session) setMessage("Revisa tu correo para confirmar tu cuenta y luego inicia sesión.");
-    } catch (error) { setError(true); setMessage(errorMessage(error)); }
-    finally { setBusy(false); }
-  }
-  return <main className="auth-page"><div className="auth-card">
-    <div className="brand"><div className="logo">td<span>.</span></div><strong>Tiempo Docente</strong></div>
-    <h1>{signup ? "Crea tu cuenta" : "Bienvenido a Tiempo Docente"}</h1><p className="muted">Un espacio para el acompañamiento de aula y el desarrollo profesional docente.</p>
-    <form onSubmit={submit} className="auth-form">
-      <label className="field"><span>Correo electrónico</span><input type="email" name="email" required autoComplete="email" placeholder="nombre@colegio.cl" /></label>
-      <label className="field"><span>Contraseña</span><input type="password" name="password" required minLength={signup ? 8 : 1} autoComplete={signup ? "new-password" : "current-password"} placeholder="Tu contraseña" /></label>
-      {message && <div className={error ? "error" : "notice"} role="status">{message}</div>}
-      <button className="primary" disabled={busy}>{busy ? "Un momento…" : signup ? "Crear cuenta" : "Iniciar sesión"}</button>
-    </form>
-    <button className="text-button" onClick={() => { setSignup(!signup); setMessage(""); }}>{signup ? "Ya tengo una cuenta" : "Crear una cuenta"}</button>
-    <div className="divider" /><button className="secondary" onClick={onDemo}>Explorar con datos de ejemplo</button>
-  </div></main>;
-}
-
 function CycleTable({ cycles, data, onOpen }: { cycles: Cycle[]; data: Workspace; onOpen: (cycle: Cycle) => void }) {
   return <div className="table-scroll"><table><thead><tr><th>Docente</th><th>Curso</th><th>Estado</th><th>Logro</th><th>Próxima visita</th><th /></tr></thead><tbody>
     {cycles.map(cycle => {
@@ -141,7 +101,7 @@ function CycleDetail({ data, cycle, role, onAction, back, schoolCycles }: { data
 
 export default function Page() {
   const [demo, setDemo] = useState(!supabase);
-  const [demoRole, setDemoRole] = useState<Role>("observer");
+  const [demoRole, setDemoRole] = useState<ProfileRole>("privado");
   const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!supabase);
   const [data, setData] = useState<Workspace>(emptyWorkspace);
@@ -164,7 +124,7 @@ export default function Page() {
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
-  const actor: Actor | null = demo ? (demoRole === "observer" ? demoObserver : demoTeacher) : sessionUser?.email ? { id: sessionUser.id, email: sessionUser.email } : null;
+  const actor: Actor | null = demo ? demoActors[demoRole] : sessionUser?.email ? { id: sessionUser.id, email: sessionUser.email } : null;
   const actorId = actor?.id;
   useEffect(() => {
     let active = true;
@@ -180,8 +140,8 @@ export default function Page() {
         else result = emptyWorkspace;
         if (active) {
           setData(result);
-          const account = result.admins.find(item => item.user_id === actorId);
-          setView(account && account.type !== "directivo" ? "schools" : "home");
+          const account = result.profiles.find(item => item.user_id === actorId);
+          setView(account?.role === "superadmin" ? "governance" : account?.role === "organizacion" || account?.role === "privado" ? "schools" : account?.role === "docente" ? "memberships" : "home");
           setSchoolId("");
           setCycleId("");
         }
@@ -193,24 +153,26 @@ export default function Page() {
   }, [demo, actorId]);
 
   if (!authReady || (actor && loading)) return <main className="loading">Cargando espacio de trabajo…</main>;
-  if (!actor) return <Auth onDemo={() => { setDemo(true); setSchoolId(""); }} />;
+  if (!actor) return <AuthScreen onDemo={() => { setDemo(true); setSchoolId(""); }} />;
   if (loadError) return <main className="auth-page"><div className="auth-card"><h2>No se pudo cargar el espacio</h2><div className="error">{loadError}</div><button className="secondary" onClick={() => window.location.reload()}>Reintentar</button><button className="text-button" onClick={() => setDemo(true)}>Ver datos de ejemplo</button></div></main>;
 
   const currentActor = actor;
-  const admin = data.admins.find(item => item.user_id === actor.id);
+  const profile = data.profiles.find(item => item.user_id === actor.id);
+  const superadmin = profile?.role === "superadmin";
+  const isTeacher = profile?.role === "docente";
   const schools = data.schools.filter(item => roleFor(data, item, currentActor));
-  const ownedSchools = schools.filter(item => item.owner_id === actor.id);
+  const schoolCards = superadmin ? data.schools : schools;
   const school = schools.find(item => item.id === schoolId) ?? schools[0];
-  const role = school ? roleFor(data, school, actor)! : null;
+  const role = school ? roleFor(data, school, actor) : null;
   const observer = role === "observer";
   const schoolCycles = data.cycles.filter(item => item.school_id === school?.id);
-  const teacherIds = data.teachers.filter(item => item.email.toLowerCase() === actor.email.toLowerCase()).map(item => item.id);
+  const teacherIds = data.teachers.filter(item => item.user_id === actor.id).map(item => item.id);
   const visibleCycles = schoolCycles.filter(item => observer || teacherIds.includes(item.teacher_id));
   const selected = visibleCycles.find(item => item.id === cycleId);
   const teachers = data.teachers.filter(item => item.school_id === school?.id);
   const courses = data.courses.filter(item => item.school_id === school?.id);
   const rubrics = data.rubrics.filter(item => item.school_id === school?.id);
-  const canAddSchool = !admin || admin.type !== "directivo";
+  const canAddSchool = profile?.status === "active" && (superadmin || profile.role === "organizacion" || profile.role === "privado");
   const pending = visibleCycles.filter(item => statusOf(cycleVisits(data, item.id)) === "signatures");
   const active = visibleCycles.filter(item => statusOf(cycleVisits(data, item.id)) !== "closed");
   const measured = visibleCycles.map(item => ({ item, visit: cycleVisits(data, item.id).at(-1) })).filter(row => row.visit);
@@ -237,7 +199,7 @@ export default function Page() {
       setData(updated);
       if (command.action === "school" && newId) {
         setSchoolId(newId);
-        navigate(updated.admins.find(item => item.user_id === currentActor.id)?.type === "directivo" ? "home" : "schools");
+        navigate("schools");
       }
       if (command.action === "cycle" && newId) { setView("cycles"); setCycleId(newId); }
       setForm(null);
@@ -245,11 +207,34 @@ export default function Page() {
     finally { setBusy(false); }
   }
   async function logout() {
-    if (demo) { setDemo(false); setDemoRole("observer"); setSchoolId(""); navigate("home"); }
+    if (demo) { setDemo(false); setDemoRole("privado"); setSchoolId(""); navigate("home"); }
     else { await supabase?.auth.signOut(); setSchoolId(""); navigate("home"); }
   }
 
+  async function refreshData() {
+    if (demo) return;
+    const updated = await readWorkspace();
+    setData(updated);
+    const account = updated.profiles.find(item => item.user_id === currentActor.id);
+    if (!profile || profile.status !== "active") navigate(account?.role === "superadmin" ? "governance" : account?.role === "organizacion" || account?.role === "privado" ? "schools" : account?.role === "docente" ? "memberships" : "home");
+  }
+  async function govern(command: GovernanceCommand) {
+    if (demo) {
+      const updated = applyDemoGovernance(data, currentActor, command);
+      localStorage.setItem(demoKey, JSON.stringify(updated.data));
+      setData(updated.data);
+      return updated.result;
+    }
+    const result = await sendGovernance(command);
+    if (["join", "membership_status", "profile_status", "complete"].includes(command.action)) setData(await readWorkspace());
+    return result;
+  }
+  if (!profile) return <CompleteRegistration email={actor.email} onDone={refreshData} onLogout={logout} />;
+  if (profile.status !== "active") return <AccountStatus data={data} profile={profile} onGovernance={govern} onRefresh={refreshData} onLogout={logout} demo={demo} />;
+
   const buttons = observer ? nav : nav.slice(0, 2);
+  const activeView = isTeacher && !school ? "memberships" : view;
+  const viewLabel = activeView === "governance" ? "Solicitudes" : activeView === "memberships" ? "Mis colegios" : activeView === "schools" ? "Colegios" : nav.find(item => item.id === activeView)?.label;
   const visibleFiltered = visibleCycles.filter(cycle => {
     const status = statusOf(cycleVisits(data, cycle.id));
     return (filter === "all" || status === filter) && (!search || [data.teachers.find(t => t.id === cycle.teacher_id)?.name, data.courses.find(c => c.id === cycle.course_id)?.name].join(" ").toLowerCase().includes(search.toLowerCase()));
@@ -262,24 +247,28 @@ export default function Page() {
   return <div className="shell">
     <aside className="sidebar">
       <div className="brand"><div className="logo">td<span>.</span></div><div><strong>Tiempo Docente</strong><small>Acompañamiento</small></div></div>
-      <div className="space-picker"><label htmlFor="school-picker">Colegio</label><select id="school-picker" value={school?.id ?? ""} onChange={e => chooseSchool(e.target.value)}>{!schools.length && <option value="">Sin colegio</option>}{schools.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+      {!superadmin && <div className="space-picker"><label htmlFor="school-picker">Colegio</label><select id="school-picker" value={school?.id ?? ""} onChange={e => chooseSchool(e.target.value)}>{!schools.length && <option value="">Sin colegio activo</option>}{schools.map(item => <option key={item.id} value={item.id}>{schoolLabel(data, item)}</option>)}</select></div>}
       <nav aria-label="Navegación">
-        <p className="nav-label">Espacio de trabajo</p>
-        {school && buttons.map(item => <button className={view === item.id ? "nav-link active" : "nav-link"} key={item.id} onClick={() => navigate(item.id)}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
-        {(admin || !schools.length) && <><p className="nav-label admin-label">Administración</p><button className={view === "schools" ? "nav-link active" : "nav-link"} onClick={() => navigate("schools")}><span aria-hidden="true">▧</span>{admin?.type === "directivo" ? "Mi colegio" : "Colegios"}</button></>}
+        {!superadmin && <p className="nav-label">Espacio de trabajo</p>}
+        {school && buttons.map(item => <button className={activeView === item.id ? "nav-link active" : "nav-link"} key={item.id} onClick={() => navigate(item.id)}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
+        {isTeacher ? <button className={activeView === "memberships" ? "nav-link active" : "nav-link"} onClick={() => navigate("memberships")}><span aria-hidden="true">▧</span>Mis colegios</button> : <><p className="nav-label admin-label">Administración</p><button className={activeView === "schools" ? "nav-link active" : "nav-link"} onClick={() => navigate("schools")}><span aria-hidden="true">▧</span>{profile.role === "directivo" ? "Mi colegio" : "Colegios"}</button><button className={activeView === "governance" ? "nav-link active" : "nav-link"} onClick={() => navigate("governance")}><span aria-hidden="true">♙</span>{superadmin ? "Perfiles y solicitudes" : "Solicitudes de docentes"}</button></>}
       </nav>
       <div className="sidebar-bottom">
-        {demo && <div className="demo-control"><small>Demostración · datos ficticios</small><select aria-label="Rol de demostración" value={demoRole} onChange={e => { setDemoRole(e.target.value as Role); setSchoolId(""); navigate("home"); setForm(null); }}><option value="observer">Vista administradora</option><option value="teacher">Vista docente</option></select></div>}
-        <div className="account"><span className="avatar">{initials(demo ? demoRole === "observer" ? "Observador" : "Camila Rojas" : actor.email)}</span><div><strong>{demo ? demoRole === "observer" ? "Observador" : "Camila Rojas" : actor.email}</strong><small>{observer ? adminLabels[admin?.type ?? "directivo"] : "Docente"}</small></div></div>
+        {demo && <div className="demo-control"><small>Demostración · datos ficticios</small><select aria-label="Rol de demostración" value={demoRole} onChange={e => { setDemoRole(e.target.value as ProfileRole); setSchoolId(""); navigate("home"); setForm(null); }}>{Object.entries(profileLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>}
+        <div className="account"><span className="avatar">{initials(profile.full_name)}</span><div><strong>{profile.full_name}</strong><small>{profileLabels[profile.role]}</small></div></div>
         {supabase && <button className="nav-link logout" onClick={logout}>{demo ? "Volver a iniciar sesión" : "Cerrar sesión"}</button>}
       </div>
     </aside>
     <main className="main">
-      <div className="topbar"><span>{view === "schools" ? "Administración" : school?.name ?? "Administración"} <span className="muted">/</span> {view === "schools" ? "Colegios" : nav.find(item => item.id === view)?.label}</span>{demo && <span className="pill">Modo demostración</span>}</div>
+      <div className="topbar"><span>{activeView === "schools" || activeView === "governance" ? "Administración" : activeView === "memberships" ? "Mi cuenta" : school ? school.name : "Administración"} <span className="muted">/</span> {viewLabel}</span><div className="row-between">{!demo && <button className="text-button small" onClick={() => refreshData().catch(error => setLoadError(errorMessage(error)))}>Actualizar</button>}{demo && <span className="pill">Modo demostración</span>}</div></div>
       <div className="content">
-        {view === "schools" || !school ? <>
-          {heading(admin?.type === "directivo" ? "Mi colegio" : "Colegios", admin ? "Administra los establecimientos a los que acompañas." : "Crea tu espacio de administración o espera que te registren como docente.", canAddSchool && <button className="primary" onClick={() => openForm("school")}>+ Agregar colegio</button>)}
-          {!ownedSchools.length ? <Empty title="Comienza con un colegio" detail="Selecciona tu tipo de cuenta y registra el establecimiento para comenzar. Si eres docente, tu observador debe registrar el correo con que ingresaste." action={<button className="primary" onClick={() => openForm("school")}>Configurar administración</button>} /> : <div className="school-grid">{ownedSchools.map(item => <article className="school-card" key={item.id}><div className="school-symbol">▧</div><h3>{item.name}</h3><p>{[item.commune, item.rbd && "RBD " + item.rbd].filter(Boolean).join(" · ") || "Establecimiento"}</p><div className="row-between"><span className="muted small">{data.teachers.filter(t => t.school_id === item.id).length} docentes</span><button className="text-button" onClick={() => openForm("edit_school", undefined, item)}>Editar</button></div><button className="secondary" onClick={() => chooseSchool(item.id)}>Abrir colegio →</button></article>)}</div>}
+        {activeView === "governance" ? <GovernancePanel data={data} actor={actor} onGovernance={govern} /> : activeView === "memberships" ? <>{heading("Mis colegios", "Administra tus vínculos con establecimientos institucionales y privados.")}<MembershipsView data={data} profile={profile} onGovernance={govern} onChoose={chooseSchool} demo={demo} /></> : activeView === "schools" || !school ? <>
+          {heading(profile.role === "directivo" ? "Mi colegio" : "Colegios", superadmin ? "Administra el catálogo institucional y consulta los espacios registrados." : "Administra los establecimientos a los que acompañas.", canAddSchool && <button className="primary" onClick={() => openForm("school")}>+ Agregar colegio</button>)}
+          {!schoolCards.length ? <Empty title="Aún no hay colegios" detail={canAddSchool ? "Registra un establecimiento para comenzar." : "El superadmin debe habilitar tu colegio."} action={canAddSchool && <button className="primary" onClick={() => openForm("school")}>Agregar colegio</button>} /> : <div className="school-grid">{schoolCards.map(item => {
+            const workspace = data.workspaces.find(w => w.id === item.workspace_id);
+            const canEdit = superadmin ? workspace?.kind === "institutional" : roleFor(data, item, actor) === "observer";
+            return <article className="school-card" key={item.id}><div className="school-symbol">▧</div><h3>{item.name}</h3><p>{[workspace?.name, workspace?.kind === "private" ? "Privado" : "Institucional", item.commune, item.rbd && "RBD " + item.rbd].filter(Boolean).join(" · ")}</p><div className="row-between"><span className="muted small">{superadmin ? item.status === "active" ? "Habilitado" : "Deshabilitado" : `${data.teachers.filter(t => t.school_id === item.id).length} docentes`}</span>{canEdit && <button className="text-button" onClick={() => openForm("edit_school", undefined, item)}>Editar</button>}</div>{!superadmin && <button className="secondary" onClick={() => chooseSchool(item.id)}>Abrir colegio →</button>}{profile.role === "privado" && workspace?.kind === "private" && <PrivateCodeControl school={item} demo={demo} demoCode={data.demoCodes?.[item.id]} onGovernance={govern} />}</article>;
+          })}</div>}
         </> : selected ? <CycleDetail key={selected.id} data={data} cycle={selected} role={role!} schoolCycles={visibleCycles} onAction={openForm} back={() => navigate("cycles")} /> : view === "home" ? <>
           {heading(observer ? "Resumen de acompañamiento" : "Mi acompañamiento", observer ? "Seguimiento de observaciones, acuerdos y progreso docente." : "Revisa tus observaciones, acuerdos y evolución.", observer && createCycleButton)}
           <div className="metrics"><Metric label="Procesos activos" value={active.length} caption={visibleCycles.length + " procesos en total"} /><Metric label="Pendientes de firma" value={pending.length} caption="Acuerdos por confirmar" /><Metric label={observer ? "Logro promedio" : "Logro promedio personal"} value={average === null ? "—" : average + "%"} caption={measured.length + " procesos con observaciones"} /></div>
@@ -292,7 +281,7 @@ export default function Page() {
           {visibleFiltered.length ? <CycleTable cycles={visibleFiltered} data={data} onOpen={openCycle} /> : <Empty title="No hay procesos que mostrar" detail="Los acompañamientos registrados aparecerán aquí." />}
         </> : view === "teachers" && observer ? <>
           {heading("Docentes", "Personas observadas en este establecimiento.", <button className="primary" onClick={() => openForm("teacher")}>+ Agregar docente</button>)}
-          {teachers.length ? <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Procesos</th></tr></thead><tbody>{teachers.map(item => <tr key={item.id}><td><span className="person-link"><span className="avatar">{initials(item.name)}</span>{item.name}</span></td><td>{item.email}</td><td>{schoolCycles.filter(c => c.teacher_id === item.id).length}</td></tr>)}</tbody></table></div> : <Empty title="Agrega docentes" detail="El correo permite al docente acceder a sus observaciones y firmar acuerdos." />}
+          {teachers.length ? <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Procesos</th></tr></thead><tbody>{teachers.map(item => <tr key={item.id}><td><span className="person-link"><span className="avatar">{initials(item.name)}</span>{item.name}</span></td><td>{item.email}</td><td>{schoolCycles.filter(c => c.teacher_id === item.id).length}</td></tr>)}</tbody></table></div> : <Empty title="Agrega docentes" detail="Agrega fichas internas o aprueba las solicitudes de docentes del colegio para vincular sus cuentas." />}
         </> : view === "courses" && observer ? <>
           {heading("Cursos", "Catálogo de cursos del establecimiento.", <button className="primary" onClick={() => openForm("course")}>+ Agregar curso</button>)}
           {courses.length ? <div className="table-scroll"><table><thead><tr><th>Curso</th><th>Procesos</th></tr></thead><tbody>{courses.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{schoolCycles.filter(c => c.course_id === item.id).length}</td></tr>)}</tbody></table></div> : <Empty title="Agrega un curso" detail="Identifica el curso asociado a cada observación." />}
@@ -303,6 +292,6 @@ export default function Page() {
         </> : null}
       </div>
     </main>
-    {form && <ActionForm key={form.kind + (form.visit?.id ?? "") + (form.school?.id ?? "")} kind={form.kind} data={data} school={formSchool} adminType={admin?.type} cycle={selected} visit={form.visit} previous={form.visit ? data.visits.find(item => item.cycle_id === form.visit!.cycle_id && item.number === form.visit!.number - 1) : undefined} busy={busy} error={formError} onClose={() => { setForm(null); setFormError(""); }} onSubmit={mutate} />}
+    {form && <ActionForm key={form.kind + (form.visit?.id ?? "") + (form.school?.id ?? "")} kind={form.kind} data={data} school={formSchool} cycle={selected} visit={form.visit} previous={form.visit ? data.visits.find(item => item.cycle_id === form.visit!.cycle_id && item.number === form.visit!.number - 1) : undefined} busy={busy} error={formError} onClose={() => { setForm(null); setFormError(""); }} onSubmit={mutate} />}
   </div>;
 }
