@@ -14,7 +14,9 @@ npm run dev
 
 Abre http://localhost:3000. Sin variables de Supabase, la aplicación funciona con datos ficticios persistidos en el navegador. Con Supabase configurado, se puede iniciar sesión o explorar la demostración.
 
-Para conectar una base real, completa `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` con el URL y la clave publicable del proyecto. Las migraciones de `supabase/migrations` se ejecutan en orden. El proyecto seleccionado por el propietario ya tiene las migraciones aplicadas. La app utiliza Supabase Auth con correo y contraseña; para confirmar cuentas configura la URL del sitio y las redirecciones permitidas en Authentication → URL Configuration. No se requiere una clave de servicio en el cliente.
+Para conectar una base real, completa `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` con el URL y la clave publicable del proyecto. Las migraciones de `supabase/migrations` se ejecutan en orden. El proyecto seleccionado por el propietario ya tiene las migraciones aplicadas. La app utiliza Supabase Auth con correo y contraseña. En Authentication → URL Configuration, usa `https://mvp-tiempo-docente.vercel.app` como Site URL y permite `https://mvp-tiempo-docente.vercel.app/**` y `http://localhost:3000/**` como redirecciones. El formulario de recuperación solicita el enlace y permite establecer una nueva contraseña con la sesión de recuperación. No se requiere una clave de servicio en el cliente.
+
+La producción de Vercel está conectada a GitHub (`rtobart/mvp-tiempo-docente`). Los pushes a `main` generan un despliegue de producción y las demás ramas generan previews.
 
 ## Administración
 

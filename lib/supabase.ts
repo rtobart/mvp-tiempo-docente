@@ -3,6 +3,17 @@ import type { Command, GovernanceCommand, GovernanceResult, Registration, Worksp
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+// Capture callback intent before Supabase consumes the hash and removes it from the URL.
+export function readAuthCallback(location: Pick<Location, "search" | "hash">) {
+  const query = new URLSearchParams(location.search);
+  const hash = new URLSearchParams(location.hash.slice(1));
+  return {
+    recovery: query.get("recovery") === "1" || hash.get("type") === "recovery" || query.get("type") === "recovery",
+    error: Boolean(query.get("error_code") || hash.get("error_code") || query.get("error") || hash.get("error")),
+  };
+}
+export const initialAuthCallback = typeof window === "undefined" ? { recovery: false, error: false } : readAuthCallback(window.location);
 export const supabase = url && key ? createClient(url, key) : null;
 
 export async function readWorkspace(): Promise<Workspace> {

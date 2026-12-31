@@ -5,8 +5,8 @@ import type { User } from "@supabase/supabase-js";
 import { ActionForm, type FormKind } from "./forms";
 import { applyCommand, category, cycleVisits, emptyWorkspace, levels, profileLabels, progressLabels, roleFor, schoolLabel, scorePercent, statusLabels, statusOf, type Actor, type Command, type Cycle, type GovernanceCommand, type ProfileRole, type Role, type Rubric, type School, type Visit, type Workspace } from "../lib/domain";
 import { applyDemoGovernance, demoData, demoDirector, demoObserver, demoOrganization, demoSuperadmin, demoTeacher } from "../lib/demo";
-import { readWorkspace, sendCommand, sendGovernance, supabase } from "../lib/supabase";
-import { AccountStatus, AuthScreen, CompleteRegistration, errorMessage, GovernancePanel, MembershipsView, PrivateCodeControl } from "./governance";
+import { initialAuthCallback, readWorkspace, sendCommand, sendGovernance, supabase } from "../lib/supabase";
+import { AccountStatus, AuthScreen, CompleteRegistration, errorMessage, GovernancePanel, MembershipsView, PasswordResetScreen, PrivateCodeControl, type AuthMode } from "./governance";
 
 type View = "home" | "cycles" | "teachers" | "courses" | "rubrics" | "schools" | "governance" | "memberships";
 const nav: { id: View; label: string; icon: string }[] = [
@@ -104,6 +104,10 @@ export default function Page() {
   const [demoRole, setDemoRole] = useState<ProfileRole>("privado");
   const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(!supabase);
+  const [recovering, setRecovering] = useState(false);
+  const [invalidRecovery, setInvalidRecovery] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>("login");
+  const [authNotice, setAuthNotice] = useState("");
   const [data, setData] = useState<Workspace>(emptyWorkspace);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -119,8 +123,14 @@ export default function Page() {
   useEffect(() => {
     if (!supabase) return;
     let active = true;
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) { setSessionUser(session?.user ?? null); setAuthReady(true); }
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "PASSWORD_RECOVERY") { setRecovering(true); setInvalidRecovery(false); }
+      else if (event === "INITIAL_SESSION") {
+        if (initialAuthCallback.recovery) { setRecovering(true); setInvalidRecovery(initialAuthCallback.error); }
+        else if (initialAuthCallback.error) setAuthNotice("El enlace de autenticación venció o no es válido. Puedes iniciar sesión o solicitar un enlace nuevo.");
+      }
+      setSessionUser(session?.user ?? null); setAuthReady(true);
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
   }, []);
@@ -136,7 +146,7 @@ export default function Page() {
           const stored = localStorage.getItem(demoKey);
           try { result = stored ? JSON.parse(stored) : structuredClone(demoData); }
           catch { result = structuredClone(demoData); }
-        } else if (actorId) result = await readWorkspace();
+        } else if (actorId && !recovering) result = await readWorkspace();
         else result = emptyWorkspace;
         if (active) {
           setData(result);
@@ -150,10 +160,21 @@ export default function Page() {
     }
     void fetchData();
     return () => { active = false; };
-  }, [demo, actorId]);
+  }, [demo, actorId, recovering]);
 
-  if (!authReady || (actor && loading)) return <main className="loading">Cargando espacio de trabajo…</main>;
-  if (!actor) return <AuthScreen onDemo={() => { setDemo(true); setSchoolId(""); }} />;
+  async function finishPasswordReset(mode: AuthMode, notice = "") {
+    if (supabase && sessionUser) {
+      const result = await supabase.auth.signOut({ scope: "local" });
+      if (result.error) throw result.error;
+    }
+    window.history.replaceState(null, "", window.location.pathname);
+    setSessionUser(null); setAuthMode(mode); setAuthNotice(notice); setRecovering(false); setInvalidRecovery(false);
+  }
+
+  if (!authReady) return <main className="loading">Cargando espacio de trabajo…</main>;
+  if (recovering) return <PasswordResetScreen email={sessionUser?.email} invalidLink={invalidRecovery} onDone={() => finishPasswordReset("login", "Tu contraseña se actualizó. Inicia sesión con tu contraseña nueva.")} onCancel={again => finishPasswordReset(again ? "recover" : "login")} />;
+  if (actor && loading) return <main className="loading">Cargando espacio de trabajo…</main>;
+  if (!actor) return <AuthScreen initialMode={authMode} notice={authNotice} onDemo={() => { setDemo(true); setSchoolId(""); }} />;
   if (loadError) return <main className="auth-page"><div className="auth-card"><h2>No se pudo cargar el espacio</h2><div className="error">{loadError}</div><button className="secondary" onClick={() => window.location.reload()}>Reintentar</button><button className="text-button" onClick={() => setDemo(true)}>Ver datos de ejemplo</button></div></main>;
 
   const currentActor = actor;
@@ -256,6 +277,7 @@ export default function Page() {
       <div className="sidebar-bottom">
         {demo && <div className="demo-control"><small>Demostración · datos ficticios</small><select aria-label="Rol de demostración" value={demoRole} onChange={e => { setDemoRole(e.target.value as ProfileRole); setSchoolId(""); navigate("home"); setForm(null); }}>{Object.entries(profileLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>}
         <div className="account"><span className="avatar">{initials(profile.full_name)}</span><div><strong>{profile.full_name}</strong><small>{profileLabels[profile.role]}</small></div></div>
+        {supabase && !demo && <button className="nav-link logout" onClick={() => { setInvalidRecovery(false); setRecovering(true); }}>Cambiar contraseña</button>}
         {supabase && <button className="nav-link logout" onClick={logout}>{demo ? "Volver a iniciar sesión" : "Cerrar sesión"}</button>}
       </div>
     </aside>

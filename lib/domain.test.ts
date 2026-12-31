@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyCommand, category, cycleVisits, defaultCriteria, emptyWorkspace, roleFor, scorePercent, statusOf, type Actor, type ProfileRole, type Workspace } from "./domain.ts";
+import { readAuthCallback } from "./supabase.ts";
 
 const observer: Actor = { id: "owner", email: "owner@example.cl" };
 const teacher: Actor = { id: "teacher", email: "teacher@example.cl" };
@@ -60,6 +61,12 @@ test("puntuación ponderada y categorías", () => {
   assert.equal(category(39), "Inicial");
   assert.equal(category(40), "En desarrollo");
   assert.equal(category(80), "Destacado");
+});
+
+test("detecta recuperación de Supabase por enlace directo y por el retorno de la aplicación", () => {
+  assert.deepEqual(readAuthCallback({ search: "", hash: "#type=recovery&access_token=example" }), { recovery: true, error: false });
+  assert.deepEqual(readAuthCallback({ search: "?recovery=1", hash: "#error_code=otp_expired" }), { recovery: true, error: true });
+  assert.deepEqual(readAuthCallback({ search: "", hash: "#type=signup" }), { recovery: false, error: false });
 });
 
 test("ciclo completo: diagnóstico, firmas, seguimiento y cierre", () => {

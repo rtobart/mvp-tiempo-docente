@@ -53,11 +53,16 @@ function readRegistration(values: FormData, email: string): Registration {
   return { email, full_name: str("full_name"), role: str("role") as PublicRole, organization_name: str("organization_name"), school_id: str("school_id") || undefined, code: str("code") || undefined };
 }
 
-export function AuthScreen({ onDemo }: { onDemo: () => void }) {
-  const [signup, setSignup] = useState(false);
+export type AuthMode = "login" | "signup" | "recover";
+
+export function AuthScreen({ onDemo, initialMode = "login", notice = "" }: { onDemo: () => void; initialMode?: AuthMode; notice?: string }) {
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(notice);
   const [isError, setIsError] = useState(false);
+  const signup = mode === "signup";
+  const recover = mode === "recover";
+  function changeMode(next: AuthMode) { setMode(next); setMessage(""); setIsError(false); }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) return;
@@ -66,7 +71,11 @@ export function AuthScreen({ onDemo }: { onDemo: () => void }) {
     const password = String(values.get("password"));
     setBusy(true); setMessage(""); setIsError(false);
     try {
-      if (signup) {
+      if (recover) {
+        const result = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/?recovery=1` });
+        if (result.error) throw result.error;
+        setMessage("Si ese correo tiene una cuenta, recibirás un enlace para crear una contraseña nueva.");
+      } else if (signup) {
         const intent = await prepareRegistration(readRegistration(values, email));
         const result = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin, data: { td_registration_intent: intent } } });
         if (result.error) throw result.error;
@@ -79,17 +88,42 @@ export function AuthScreen({ onDemo }: { onDemo: () => void }) {
     finally { setBusy(false); }
   }
   return <main className="auth-page"><div className="auth-card">
-    <Brand /><h1>{signup ? "Crea tu cuenta" : "Bienvenido a Tiempo Docente"}</h1>
-    <p className="muted">{signup ? "Tu solicitud quedará pendiente de aprobación después del registro." : "Un espacio para el acompañamiento de aula y el desarrollo profesional docente."}</p>
-    <form onSubmit={submit} className="auth-form" key={String(signup)}>
+    <Brand /><h1>{recover ? "Recuperar contraseña" : signup ? "Crea tu cuenta" : "Bienvenido a Tiempo Docente"}</h1>
+    <p className="muted">{recover ? "Ingresa el correo de tu cuenta para solicitar un enlace de recuperación." : signup ? "Tu solicitud quedará pendiente de aprobación después del registro." : "Un espacio para el acompañamiento de aula y el desarrollo profesional docente."}</p>
+    <form onSubmit={submit} className="auth-form" key={mode}>
       {signup && <RegistrationFields />}
       <Field label="Correo electrónico"><input type="email" name="email" required autoComplete="email" placeholder="nombre@colegio.cl" /></Field>
-      <Field label="Contraseña"><input type="password" name="password" required minLength={signup ? 8 : 1} autoComplete={signup ? "new-password" : "current-password"} placeholder="Tu contraseña" /></Field>
+      {!recover && <Field label="Contraseña"><input type="password" name="password" required minLength={signup ? 8 : 1} autoComplete={signup ? "new-password" : "current-password"} placeholder="Tu contraseña" /></Field>}
       {message && <div className={isError ? "error" : "notice"} role="status">{message}</div>}
-      <button className="primary" disabled={busy}>{busy ? "Un momento…" : signup ? "Crear cuenta" : "Iniciar sesión"}</button>
+      <button className="primary" disabled={busy}>{busy ? "Un momento…" : recover ? "Enviar enlace de recuperación" : signup ? "Crear cuenta" : "Iniciar sesión"}</button>
     </form>
-    <button className="text-button" onClick={() => { setSignup(!signup); setMessage(""); }} disabled={busy}>{signup ? "Ya tengo una cuenta" : "Crear una cuenta"}</button>
-    <div className="divider" /><button className="secondary" onClick={onDemo}>Explorar con datos de ejemplo</button>
+    {mode === "login" && <button className="text-button" onClick={() => changeMode("recover")} disabled={busy}>¿Olvidaste tu contraseña?</button>}
+    <button className="text-button" onClick={() => changeMode(mode === "login" ? "signup" : "login")} disabled={busy}>{mode === "login" ? "Crear una cuenta" : "Volver a iniciar sesión"}</button>
+    {!recover && <><div className="divider" /><button className="secondary" onClick={onDemo}>Explorar con datos de ejemplo</button></>}
+  </div></main>;
+}
+
+export function PasswordResetScreen({ email, invalidLink, onDone, onCancel }: { email?: string; invalidLink?: boolean; onDone: () => Promise<void>; onCancel: (recoverAgain: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !email || invalidLink) return;
+    const values = new FormData(event.currentTarget);
+    const password = String(values.get("password") ?? "");
+    if (password !== values.get("confirmation")) { setError("Las contraseñas deben coincidir."); return; }
+    setBusy(true); setError("");
+    try {
+      const result = await supabase.auth.updateUser({ password });
+      if (result.error) throw result.error;
+      await onDone();
+    } catch (error) { setError(errorMessage(error)); }
+    finally { setBusy(false); }
+  }
+  const valid = Boolean(email && !invalidLink);
+  return <main className="auth-page"><div className="auth-card"><Brand /><h1>Establecer nueva contraseña</h1>
+    {valid ? <><p className="muted">{email}</p><form className="auth-form" onSubmit={submit}><Field label="Nueva contraseña"><input type="password" name="password" required minLength={8} autoComplete="new-password" /></Field><Field label="Repite la nueva contraseña"><input type="password" name="confirmation" required minLength={8} autoComplete="new-password" /></Field>{error && <div className="error" role="alert">{error}</div>}<button className="primary" disabled={busy}>{busy ? "Guardando…" : "Actualizar contraseña"}</button></form></> : <><div className="error" role="alert">El enlace de recuperación venció o no es válido. Solicita uno nuevo para continuar.</div><button className="primary" onClick={() => void onCancel(true)}>Solicitar otro enlace</button></>}
+    <button className="text-button" disabled={busy} onClick={() => void onCancel(false)}>Volver a iniciar sesión</button>
   </div></main>;
 }
 
