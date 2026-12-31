@@ -228,3 +228,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .join-section { max-width: 500px; }
 .join-section form { margin-top: 15px; }
 .space-picker select { text-overflow: ellipsis; }
+
+.school-card-title { text-align: left; color: var(--ink); background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.school-card-title:hover { text-decoration: underline; }
+.maintenance-back { margin-bottom: 14px; padding-left: 0; }
+.maintenance-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+.maintenance-card { align-content: start; gap: 14px; }
+.maintenance-card h2 { font-size: 15px; }
+.maintenance-card button { justify-self: start; }
+.maintenance-note { margin-bottom: 10px; }

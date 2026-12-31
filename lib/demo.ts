@@ -31,6 +31,7 @@ export const demoData: Workspace = {
     { user_id: "demo-pending-teacher", school_id: school, role: "docente", status: "pending", created_at: signedAt },
   ],
   events: [],
+  schoolEvents: [],
   demoCodes: { [school]: "9AB3F976DBA34585BD10104B224880A1" },
   schools: [
     { id: school, name: "Colegio Los Alerces", owner_id: demoObserver.id, workspace_id: "demo-private", status: "active", rbd: "12345", commune: "Providencia" },
@@ -58,6 +59,7 @@ export const demoData: Workspace = {
 
 export function applyDemoGovernance(data: Workspace, actor: Actor, command: GovernanceCommand): { data: Workspace; result: GovernanceResult } {
   const next = structuredClone(data);
+  next.schoolEvents ??= [];
   const profile = next.profiles.find(item => item.user_id === actor.id);
   const at = new Date().toISOString();
   const audit = (user_id: string, school_id: string | null, previous_status: Profile["status"] | null, new_status: Profile["status"], reason?: string) => {
@@ -69,6 +71,7 @@ export function applyDemoGovernance(data: Workspace, actor: Actor, command: Gove
     const school = next.schools.find(item => item.id === schoolId);
     if (!membership || !target || !school || !(isSuperadmin(next, actor) || (membership.role === "docente" && roleFor(next, school, actor) === "observer"))) throw new Error("Solicitud inexistente o acceso denegado.");
     if (state === "active") {
+      if (school.status !== "active" || !next.workspaces.some(item => item.id === school.workspace_id && item.status === "active")) throw new Error("Colegio no habilitado.");
       if (target.status === "pending") { audit(userId, null, target.status, "active", "Primera membresía aprobada"); target.status = "active"; }
       if (membership.role === "docente") {
         const existing = next.teachers.find(item => item.school_id === schoolId && (item.user_id === userId || item.email === target.email));
@@ -89,7 +92,15 @@ export function applyDemoGovernance(data: Workspace, actor: Actor, command: Gove
   }
   if (profile.status !== "active") throw new Error("Tu perfil no está habilitado.");
   if (command.action === "membership_status") activateMember(command.user_id, command.school_id, command.status, command.reason);
-  else if (command.action === "profile_status") {
+  else if (command.action === "school_status") {
+    if (!isSuperadmin(next, actor)) throw new Error("Solo el superadmin puede modificar colegios.");
+    const school = next.schools.find(item => item.id === command.school_id);
+    if (!school) throw new Error("Colegio inexistente.");
+    if (school.status !== command.status) {
+      next.schoolEvents.push({ id: crypto.randomUUID(), school_id: school.id, actor_id: actor.id, previous_status: school.status, new_status: command.status, reason: command.reason ?? null, created_at: at });
+      school.status = command.status;
+    }
+  } else if (command.action === "profile_status") {
     if (!isSuperadmin(next, actor)) throw new Error("Solo el superadmin puede modificar perfiles globales.");
     const target = next.profiles.find(item => item.user_id === command.user_id);
     if (!target || (target.role === "superadmin" && command.status === "disabled")) throw new Error("Perfil no modificable.");

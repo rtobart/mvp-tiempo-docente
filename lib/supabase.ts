@@ -19,9 +19,9 @@ export const supabase = url && key ? createClient(url, key) : null;
 export async function readWorkspace(): Promise<Workspace> {
   if (!supabase) throw new Error("Supabase no está configurado.");
   await sendGovernance({ action: "claim" });
-  const tables = ["td_profiles", "td_workspaces", "td_school_memberships", "td_profile_events", "td_schools", "td_teachers", "td_courses", "td_rubrics", "td_cycles", "td_visits"] as const;
+  const tables = ["td_profiles", "td_workspaces", "td_school_memberships", "td_profile_events", "td_school_events", "td_schools", "td_teachers", "td_courses", "td_rubrics", "td_cycles", "td_visits"] as const;
   const client = supabase;
-  const [profiles, workspaces, memberships, events, schools, teachers, courses, rubrics, cycles, visits] = await Promise.all(tables.map(async table => {
+  const [profiles, workspaces, memberships, events, schoolEvents, schools, teachers, courses, rubrics, cycles, visits] = await Promise.all(tables.map(async table => {
     const rows = [];
     const pageSize = 500;
     for (let offset = 0; ; offset += pageSize) {
@@ -34,7 +34,7 @@ export async function readWorkspace(): Promise<Workspace> {
       if (data.length < pageSize) return rows;
     }
   }));
-  return { profiles, workspaces, memberships, events, schools, teachers, courses, rubrics, cycles, visits };
+  return { profiles, workspaces, memberships, events, schoolEvents, schools, teachers, courses, rubrics, cycles, visits };
 }
 
 export type CatalogSchool = { id: string; name: string; rbd: string | null; commune: string | null };

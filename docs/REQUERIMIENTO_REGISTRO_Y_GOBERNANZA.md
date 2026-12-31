@@ -12,13 +12,14 @@ Implementar el registro de usuarios con aprobación explícita, una administraci
 | --- | --- | --- | --- | --- | --- | --- |
 | Activar y deshabilitar cualquier perfil | Sí | — | — | — | — |
 | Activar y deshabilitar membresías de docentes | Todos los colegios | Sus colegios institucionales | Su colegio | Sus colegios privados | — |
+| Habilitar y deshabilitar colegios | Todos los colegios | — | — | — | — |
 | Crear colegios institucionales | Sí | Sí, su organización | — | — | — |
 | Crear colegios privados | — | — | — | Sí, su espacio | — |
 | Generar y renovar códigos de inscripción privada | — | — | — | Sus colegios privados | — |
 | Administrar la operación de un colegio | — | Sus colegios | Su colegio | Sus colegios privados | — |
 | Consultar su propio acompañamiento y firmar acuerdos | — | — | — | — | Sí, en todos sus colegios autorizados |
 
-- El superadmin puede consultar y gestionar perfiles, solicitudes y establecimientos de toda la plataforma. El acceso al contenido académico se define separadamente del permiso de administración global.
+- El superadmin puede consultar y gestionar perfiles, solicitudes y establecimientos de toda la plataforma. Deshabilitar un colegio bloquea su operación y nuevas inscripciones, conserva sus membresías y registra el cambio en `td_school_events`. El acceso al contenido académico se define separadamente del permiso de administración global.
 - Una organización activa puede crear y administrar múltiples colegios institucionales. Cada colegio pertenece a una organización o a un espacio institucional habilitado por el superadmin.
 - Un directivo debe estar asociado a un solo colegio institucional existente. Sus acciones operativas se limitan a ese establecimiento. La creación de colegios está reservada al superadmin y a las organizaciones o privados según el tipo de espacio.
 - Un privado activo puede crear múltiples colegios en su espacio de trabajo, generar códigos de inscripción para cada uno y activar o deshabilitar las membresías de sus docentes. Sus datos son independientes de los colegios institucionales y de los espacios de otros privados.
@@ -116,7 +117,7 @@ Un directivo tiene una única afiliación institucional vigente. Un docente tien
 
 - **Registro:** selector de perfil y campos condicionales, búsqueda de colegios institucionales o entrada manual de código privado para docentes, y confirmación de solicitud.
 - **Activación pendiente:** vista disponible tras iniciar sesión que informa el estado y bloquea las rutas operativas.
-- **Superadmin:** panel de solicitudes y perfiles con filtros por tipo, estado y colegio, altas de colegios institucionales, activación, deshabilitación y auditoría.
+- **Superadmin:** panel de solicitudes y perfiles con filtros por tipo, estado y colegio, altas de colegios institucionales y mantenedor por colegio. Desde el mantenedor puede cambiar el estado del establecimiento, activar o deshabilitar la cuenta global del responsable y gestionar las membresías de docentes y directivos del colegio. El historial registra los cambios de estado.
 - **Organización:** administración de sus colegios institucionales y solicitudes de docentes de dichos colegios.
 - **Directivo:** espacio del colegio asignado y gestión de solicitudes de docentes.
 - **Privado:** listado y creación de colegios en su espacio privado, generación y renovación de códigos por colegio, gestión de solicitudes de docentes y acceso a sus fichas y evaluaciones.

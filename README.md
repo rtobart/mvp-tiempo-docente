@@ -22,13 +22,15 @@ La producción de Vercel está conectada a GitHub (`rtobart/mvp-tiempo-docente`)
 
 | Tipo de cuenta | Alcance |
 | --- | --- |
-| Superadmin | Gestiona perfiles globales, solicitudes de membresía y colegios institucionales. |
+| Superadmin | Gestiona perfiles globales, solicitudes de membresía y el estado de colegios institucionales y privados. |
 | Directivo | Administra el colegio institucional existente elegido al registrarse y aprueba a sus docentes. |
 | Privado | Crea y administra colegios privados, genera códigos y aprueba sus docentes. |
 | Organización | Crea y administra múltiples colegios institucionales y aprueba sus docentes. |
 | Docente | Solicita acceso a múltiples colegios y participa en sus propios acompañamientos cuando cada membresía está activa. |
 
 Cada cuenta se registra con nombre, correo, contraseña y perfil. Las cuentas nuevas quedan pendientes y deben confirmar su correo. Los directivos eligen un colegio institucional existente; los docentes eligen un colegio institucional o introducen el código de un colegio privado. Un docente utiliza la misma cuenta para solicitar membresías adicionales. El estado global y el de cada membresía se comprueban en Postgres antes de acceder a datos académicos. Solo el superadmin puede activar o deshabilitar globalmente los perfiles; los administradores gestionan las membresías dentro de su ámbito.
+
+Desde **Colegios → Administrar colegio**, el superadmin puede habilitar o deshabilitar el establecimiento, el perfil global del responsable y las membresías individuales de docentes o directivos. Al deshabilitar un colegio se suspende su operación y registro de nuevas solicitudes, se conservan sus datos y queda una auditoría del cambio.
 
 Cada instancia de colegio conserva su catálogo de docentes, cursos, rúbricas y procesos independientes, aunque comparta nombre y RBD con un colegio privado de otro espacio. Los códigos privados son reutilizables y el propietario puede renovarlos o revocarlos. La aprobación vincula la ficha docente por UID y colegio, conservando los expedientes existentes. El observador y el docente confirman sus acuerdos desde sus cuentas.
 

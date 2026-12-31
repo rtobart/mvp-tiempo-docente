@@ -50,6 +50,13 @@ test("el estado de membresía es independiente por colegio y el bloqueo global p
   next.memberships[0].status = "disabled";
   assert.equal(roleFor(next, a, teacher), null);
   assert.equal(roleFor(next, b, teacher), "teacher");
+  b.status = "disabled";
+  assert.equal(roleFor(next, b, teacher), null);
+  assert.equal(roleFor(next, b, observer), null);
+  assert.equal(next.memberships[1].status, "active");
+  b.status = "active";
+  assert.equal(roleFor(next, b, teacher), "teacher");
+  assert.equal(roleFor(next, b, observer), "observer");
   next.profiles[1].status = "disabled";
   assert.equal(roleFor(next, b, teacher), null);
 });

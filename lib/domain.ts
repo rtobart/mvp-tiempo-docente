@@ -9,6 +9,7 @@ export type WorkspaceScope = { id: string; kind: "institutional" | "private"; ow
 export type Membership = { user_id: string; school_id: string; role: "directivo" | "docente"; status: ActivationStatus; created_at: string };
 export type ProfileEvent = { id: string; user_id: string; actor_id: string; school_id: string | null; scope: "profile" | "membership"; previous_status: ActivationStatus | null; new_status: ActivationStatus; reason: string | null; created_at: string };
 export type School = { id: string; name: string; owner_id: string; workspace_id: string; status: "active" | "disabled"; rbd: string | null; commune: string | null };
+export type SchoolEvent = { id: string; school_id: string; actor_id: string; previous_status: School["status"]; new_status: School["status"]; reason: string | null; created_at: string };
 export type Teacher = { id: string; school_id: string; name: string; email: string; user_id: string | null };
 export type Course = { id: string; school_id: string; name: string };
 export type Criterion = { id: string; area: string; label: string; weight: number };
@@ -22,7 +23,7 @@ export type Visit = {
   prior_evidence: string | null; final: boolean; observer_signed_at: string | null;
   teacher_signed_at: string | null; observer_signed_by: string | null; teacher_signed_by: string | null;
 };
-export type Workspace = { profiles: Profile[]; workspaces: WorkspaceScope[]; memberships: Membership[]; events: ProfileEvent[]; schools: School[]; teachers: Teacher[]; courses: Course[]; rubrics: Rubric[]; cycles: Cycle[]; visits: Visit[]; demoCodes?: Record<string, string> };
+export type Workspace = { profiles: Profile[]; workspaces: WorkspaceScope[]; memberships: Membership[]; events: ProfileEvent[]; schoolEvents: SchoolEvent[]; schools: School[]; teachers: Teacher[]; courses: Course[]; rubrics: Rubric[]; cycles: Cycle[]; visits: Visit[]; demoCodes?: Record<string, string> };
 export type Actor = { id: string; email: string };
 
 export type Command =
@@ -36,7 +37,7 @@ export type Command =
   | { action: "feedback"; visit_id: string; feedback: string; agreement: string; next_on: string | null; prior_progress: Progress | null; prior_evidence: string | null; final: boolean }
   | { action: "sign"; visit_id: string };
 
-export const emptyWorkspace: Workspace = { profiles: [], workspaces: [], memberships: [], events: [], schools: [], teachers: [], courses: [], rubrics: [], cycles: [], visits: [] };
+export const emptyWorkspace: Workspace = { profiles: [], workspaces: [], memberships: [], events: [], schoolEvents: [], schools: [], teachers: [], courses: [], rubrics: [], cycles: [], visits: [] };
 export type HasSchool = { school_id: string; code?: never } | { code: string; school_id?: never };
 export type Registration = { email: string; full_name: string; role: PublicRole; organization_name?: string; school_id?: string; code?: string };
 export type GovernanceCommand =
@@ -45,6 +46,7 @@ export type GovernanceCommand =
   | ({ action: "join" } & HasSchool)
   | { action: "profile_status"; user_id: string; status: "active" | "disabled"; reason?: string }
   | { action: "membership_status"; user_id: string; school_id: string; status: "active" | "disabled"; reason?: string }
+  | { action: "school_status"; school_id: string; status: School["status"]; reason?: string }
   | { action: "generate_code" | "revoke_code" | "code_status"; school_id: string };
 export type GovernanceResult = { school_id?: string; code?: string; active?: boolean; error?: string };
 export const levels = ["Inicial", "En desarrollo", "Logrado", "Destacado"];

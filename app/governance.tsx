@@ -18,7 +18,7 @@ function Brand() {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
 }
-function StatusBadge({ status }: { status: ActivationStatus }) {
+export function StatusBadge({ status }: { status: ActivationStatus }) {
   return <span className={`badge status-${status}`}><i />{activationLabels[status]}</span>;
 }
 
@@ -163,7 +163,8 @@ export function MembershipsView({ data, profile, onGovernance, onChoose, demo }:
     <section className="section membership-section"><h2>Mis colegios</h2><p className="muted small">Cada colegio tiene su propio estado de activación.</p>
       {memberships.length ? <div className="membership-list">{memberships.map(membership => {
         const school = data.schools.find(item => item.id === membership.school_id);
-        return <article className="membership-card" key={membership.school_id}><div><strong>{school ? schoolLabel(data, school) : "Colegio"}</strong><small className="muted">{school?.commune ?? "Establecimiento"}</small></div><StatusBadge status={membership.status} />{profile.status === "active" && membership.status === "active" && onChoose && <button className="secondary" onClick={() => onChoose(membership.school_id)}>Abrir →</button>}</article>;
+        const unavailable = school && (school.status !== "active" || data.workspaces.find(item => item.id === school.workspace_id)?.status !== "active");
+        return <article className="membership-card" key={membership.school_id}><div><strong>{school ? schoolLabel(data, school) : "Colegio"}</strong><small className="muted">{school?.commune ?? "Establecimiento"}</small>{unavailable && <small className="danger">Colegio deshabilitado</small>}</div><StatusBadge status={membership.status} />{school && roleFor(data, school, { id: profile.user_id, email: profile.email }) === "teacher" && onChoose && <button className="secondary" onClick={() => onChoose(membership.school_id)}>Abrir →</button>}</article>;
       })}</div> : <p className="muted">Aún no tienes colegios vinculados.</p>}
     </section>
     {profile.role === "docente" && profile.status !== "disabled" && <section className="section join-section"><h2>Vincular otro colegio</h2><p className="muted small">Selecciona un colegio institucional o ingresa el código privado que te compartieron.</p><form className="auth-form" onSubmit={join} key={formVersion}><SchoolChoice allowCode catalog={demoCatalog} />{error && <div className="error" role="alert">{error}</div>}{message && <div className="notice" role="status">{message}</div>}<button className="primary" disabled={busy}>{busy ? "Enviando…" : "Solicitar acceso"}</button></form></section>}
@@ -233,4 +234,57 @@ export function PrivateCodeControl({ school, demo, demoCode, onGovernance }: { s
   }
   const formatted = code.match(/.{1,8}/g)?.join("-") ?? "";
   return <div className="private-code"><div className="row-between"><strong>Código de inscripción</strong><span className="pill">{active ? "Vigente" : "Sin código"}</span></div><small className="muted">Comparte el código solo con los docentes que deseas incorporar. Renovarlo invalida el anterior para nuevas solicitudes.</small>{code && <div className="code-display"><code>{formatted}</code><button className="secondary" onClick={async () => { try { await navigator.clipboard.writeText(formatted); setCopied(true); } catch { setError("Selecciona el código para copiarlo manualmente."); } }}>{copied ? "Copiado" : "Copiar"}</button></div>}<div className="row-between"><button className="secondary" disabled={busy} onClick={() => act("generate_code")}>{active ? "Renovar código" : "Generar código"}</button>{active && <button className="text-button danger" disabled={busy} onClick={() => act("revoke_code")}>Revocar</button>}</div>{error && <div className="error" role="alert">{error}</div>}</div>;
+}
+
+export function SchoolMaintenance({ data, school, onGovernance, onBack }: { data: Workspace; school: School; onGovernance: Govern; onBack: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const workspace = data.workspaces.find(item => item.id === school.workspace_id);
+  const owner = data.profiles.find(item => item.user_id === workspace?.owner_user_id);
+  const ownerLabel = workspace?.kind === "private" ? "Revisor privado" : "Organización administradora";
+  const memberships = data.memberships.filter(item => item.school_id === school.id);
+  const available = school.status === "active" && workspace?.status === "active";
+  const profileName = (id: string) => data.profiles.find(item => item.user_id === id)?.full_name ?? "Usuario";
+  const history = [
+    ...data.schoolEvents.filter(item => item.school_id === school.id).map(item => ({ ...item, subject: "Colegio" })),
+    ...data.events.filter(item => item.school_id === school.id || (item.scope === "profile" && item.user_id === owner?.user_id)).map(item => ({ ...item, subject: profileName(item.user_id) + (item.scope === "profile" ? " · Perfil global" : " · Membresía") })),
+  ].sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  async function change(command: GovernanceCommand) {
+    setBusy(true); setError(""); setMessage("");
+    try { await onGovernance(command); setMessage("Estado actualizado."); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
+
+  function membersSection(role: Membership["role"], title: string) {
+    const members = memberships.filter(item => item.role === role);
+    return <section className="section">
+      <div className="section-head"><div><h2>{title}</h2><p>Administra el acceso de cada persona a este colegio.</p></div><span className="pill">{members.length} registrados</span></div>
+      {!available && <p className="muted small maintenance-note">Habilita el colegio antes de aprobar o reactivar accesos.</p>}
+      {members.length ? <div className="table-scroll"><table><thead><tr><th>Nombre y correo</th><th>Cuenta global</th><th>Acceso al colegio</th><th>Acción</th></tr></thead><tbody>{members.map(member => {
+        const account = data.profiles.find(item => item.user_id === member.user_id);
+        return <tr key={member.user_id}>
+          <td><strong>{account?.full_name ?? "Usuario"}</strong><small className="table-subtext">{account?.email}</small></td>
+          <td>{account ? <StatusBadge status={account.status} /> : "—"}</td>
+          <td><StatusBadge status={member.status} /></td>
+          <td><button className={member.status === "active" ? "secondary danger" : "primary"} disabled={busy || (!available && member.status !== "active")} onClick={() => change({ action: "membership_status", user_id: member.user_id, school_id: school.id, status: member.status === "active" ? "disabled" : "active" })}>{member.status === "active" ? "Deshabilitar acceso" : "Habilitar acceso"}</button></td>
+        </tr>;
+      })}</tbody></table></div> : <p className="muted">{role === "docente" ? "Aún no hay docentes inscritos o invitados en este colegio." : "Aún no hay directivos vinculados."}</p>}
+    </section>;
+  }
+
+  return <>
+    <button className="text-button maintenance-back" onClick={onBack}>← Volver a colegios</button>
+    <header className="page-heading"><div><h1>{school.name}</h1><p>{[workspace?.name, workspace?.kind === "private" ? "Privado" : "Institucional", school.commune, school.rbd && `RBD ${school.rbd}`].filter(Boolean).join(" · ")}</p></div></header>
+    {error && <div className="error" role="alert">{error}</div>}{message && <div className="notice" role="status">{message}</div>}
+    <div className="maintenance-grid">
+      <section className="school-card maintenance-card"><div className="row-between"><h2>Estado del colegio</h2><StatusBadge status={school.status} /></div><p>Al deshabilitarlo, se suspende el acceso al establecimiento y las nuevas inscripciones. Se conservan los registros y membresías.</p><button className={school.status === "active" ? "secondary danger" : "primary"} disabled={busy} onClick={() => change({ action: "school_status", school_id: school.id, status: school.status === "active" ? "disabled" : "active" })}>{school.status === "active" ? "Deshabilitar colegio" : "Habilitar colegio"}</button></section>
+      <section className="school-card maintenance-card"><div className="row-between"><h2>{ownerLabel}</h2>{owner && <StatusBadge status={owner.status} />}</div>{owner ? <><div><strong>{owner.full_name}</strong><small className="table-subtext">{owner.email}</small></div><p>El estado de esta cuenta es global y afecta a todos los colegios que administra.</p><button className={owner.status === "active" ? "secondary danger" : "primary"} disabled={busy} onClick={() => change({ action: "profile_status", user_id: owner.user_id, status: owner.status === "active" ? "disabled" : "active" })}>{owner.status === "active" ? "Deshabilitar" : "Habilitar"} {workspace?.kind === "private" ? "revisor" : "organización"}</button></> : <p>{workspace?.owner_user_id ? "No se encontró la cuenta administradora." : "Administración de plataforma."}</p>}</section>
+    </div>
+    {workspace?.kind === "institutional" && membersSection("directivo", "Directivos")}
+    {membersSection("docente", "Docentes invitados")}
+    <section className="section"><div className="section-head"><h2>Historial de cambios</h2></div>{history.length ? <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Registro</th><th>Nuevo estado</th><th>Modificado por</th></tr></thead><tbody>{history.map(item => <tr key={item.id}><td>{new Date(item.created_at).toLocaleString("es-CL")}</td><td>{item.subject}</td><td><StatusBadge status={item.new_status} /></td><td>{profileName(item.actor_id)}</td></tr>)}</tbody></table></div> : <p className="muted">Todavía no hay cambios registrados.</p>}</section>
+  </>;
 }
