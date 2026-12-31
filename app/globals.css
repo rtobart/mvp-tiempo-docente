@@ -237,3 +237,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); width
 .maintenance-card h2 { font-size: 15px; }
 .maintenance-card button { justify-self: start; }
 .maintenance-note { margin-bottom: 10px; }
+
+.telemetry-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr)); }
+.telemetry-metrics .metric { min-width: 0; }
+.telemetry-filters { align-items: end; flex-wrap: wrap; }
+.telemetry-filters .field { min-width: 160px; margin: 0; }
+.telemetry-filters > small { padding-bottom: 8px; }
+.telemetry-pagination { margin-top: 12px; }
+.telemetry-code { max-width: 200px; overflow-wrap: anywhere; }
+.telemetry-note { margin-top: 16px; line-height: 1.6; }

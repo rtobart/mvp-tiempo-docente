@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { activationLabels, isSuperadmin, profileLabels, roleFor, schoolLabel, type Actor, type ActivationStatus, type GovernanceCommand, type GovernanceResult, type HasSchool, type Membership, type Profile, type PublicRole, type Registration, type School, type Workspace } from "../lib/domain";
+import { observeOperation } from "../lib/observability";
 import { prepareRegistration, readCatalog, sendGovernance, supabase, type CatalogSchool } from "../lib/supabase";
 
 export function errorMessage(error: unknown) {
@@ -66,23 +67,31 @@ export function AuthScreen({ onDemo, initialMode = "login", notice = "" }: { onD
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) return;
+    const client = supabase;
     const values = new FormData(event.currentTarget);
     const email = String(values.get("email")).trim();
     const password = String(values.get("password"));
     setBusy(true); setMessage(""); setIsError(false);
     try {
       if (recover) {
-        const result = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/?recovery=1` });
-        if (result.error) throw result.error;
+        await observeOperation("auth.recover", async () => {
+          const result = await client.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/?recovery=1` });
+          if (result.error) throw result.error;
+        });
         setMessage("Si ese correo tiene una cuenta, recibirás un enlace para crear una contraseña nueva.");
       } else if (signup) {
         const intent = await prepareRegistration(readRegistration(values, email));
-        const result = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin, data: { td_registration_intent: intent } } });
-        if (result.error) throw result.error;
+        const result = await observeOperation("auth.sign_up", async () => {
+          const result = await client.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin, data: { td_registration_intent: intent } } });
+          if (result.error) throw result.error;
+          return result;
+        });
         if (!result.data.session) setMessage("Revisa tu correo para confirmar tu cuenta. Una vez confirmada, inicia sesión para consultar el estado de tu solicitud.");
       } else {
-        const result = await supabase.auth.signInWithPassword({ email, password });
-        if (result.error) throw result.error;
+        await observeOperation("auth.sign_in", async () => {
+          const result = await client.auth.signInWithPassword({ email, password });
+          if (result.error) throw result.error;
+        });
       }
     } catch (error) { setIsError(true); setMessage(errorMessage(error)); }
     finally { setBusy(false); }
@@ -109,13 +118,16 @@ export function PasswordResetScreen({ email, invalidLink, onDone, onCancel }: { 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !email || invalidLink) return;
+    const client = supabase;
     const values = new FormData(event.currentTarget);
     const password = String(values.get("password") ?? "");
     if (password !== values.get("confirmation")) { setError("Las contraseñas deben coincidir."); return; }
     setBusy(true); setError("");
     try {
-      const result = await supabase.auth.updateUser({ password });
-      if (result.error) throw result.error;
+      await observeOperation("auth.update_password", async () => {
+        const result = await client.auth.updateUser({ password });
+        if (result.error) throw result.error;
+      });
       await onDone();
     } catch (error) { setError(errorMessage(error)); }
     finally { setBusy(false); }

@@ -2,13 +2,15 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
+import { ObservabilityPanel } from "./observability";
 import { ActionForm, type FormKind } from "./forms";
 import { applyCommand, category, cycleVisits, emptyWorkspace, levels, profileLabels, progressLabels, roleFor, schoolLabel, scorePercent, statusLabels, statusOf, type Actor, type Command, type Cycle, type GovernanceCommand, type ProfileRole, type Role, type Rubric, type School, type Visit, type Workspace } from "../lib/domain";
 import { applyDemoGovernance, demoData, demoDirector, demoObserver, demoOrganization, demoSuperadmin, demoTeacher } from "../lib/demo";
+import { listenForBrowserErrors, observeOperation, recordAccess, reportError, setObservabilityEnabled, setObservabilityToken } from "../lib/observability";
 import { initialAuthCallback, readWorkspace, sendCommand, sendGovernance, supabase } from "../lib/supabase";
 import { AccountStatus, AuthScreen, CompleteRegistration, errorMessage, GovernancePanel, MembershipsView, PasswordResetScreen, PrivateCodeControl, SchoolMaintenance, StatusBadge, type AuthMode } from "./governance";
 
-type View = "home" | "cycles" | "teachers" | "courses" | "rubrics" | "schools" | "governance" | "memberships" | "school_admin";
+type View = "home" | "cycles" | "teachers" | "courses" | "rubrics" | "schools" | "governance" | "memberships" | "school_admin" | "observability";
 const nav: { id: View; label: string; icon: string }[] = [
   { id: "home", label: "Resumen", icon: "⌂" },
   { id: "cycles", label: "Acompañamientos", icon: "▤" },
@@ -121,12 +123,20 @@ export default function Page() {
   const [search, setSearch] = useState("");
 
   useEffect(() => {
+    setObservabilityEnabled(!demo && Boolean(supabase));
+    if (!demo) recordAccess();
+  }, [demo]);
+  useEffect(() => listenForBrowserErrors(), []);
+  useEffect(() => {
     if (!supabase) return;
     let active = true;
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      setObservabilityToken(session?.access_token ?? null);
+      if (session && (event === "INITIAL_SESSION" || event === "SIGNED_IN" || event === "PASSWORD_RECOVERY")) recordAccess();
       if (event === "PASSWORD_RECOVERY") { setRecovering(true); setInvalidRecovery(false); }
       else if (event === "INITIAL_SESSION") {
+        if (initialAuthCallback.error) reportError("auth.callback", { code: "auth_callback_invalid", status: 400 });
         if (initialAuthCallback.recovery) { setRecovering(true); setInvalidRecovery(initialAuthCallback.error); }
         else if (initialAuthCallback.error) setAuthNotice("El enlace de autenticación venció o no es válido. Puedes iniciar sesión o solicitar un enlace nuevo.");
       }
@@ -165,8 +175,11 @@ export default function Page() {
 
   async function finishPasswordReset(mode: AuthMode, notice = "") {
     if (supabase && sessionUser) {
-      const result = await supabase.auth.signOut({ scope: "local" });
-      if (result.error) throw result.error;
+      const client = supabase;
+      await observeOperation("auth.sign_out", async () => {
+        const result = await client.auth.signOut({ scope: "local" });
+        if (result.error) throw result.error;
+      });
     }
     window.history.replaceState(null, "", window.location.pathname);
     setSessionUser(null); setAuthMode(mode); setAuthNotice(notice); setRecovering(false); setInvalidRecovery(false);
@@ -236,7 +249,15 @@ export default function Page() {
   }
   async function logout() {
     if (demo) { setDemo(false); setDemoRole("privado"); setSchoolId(""); navigate("home"); }
-    else { await supabase?.auth.signOut(); setSchoolId(""); navigate("home"); }
+    else {
+      try {
+        await observeOperation("auth.sign_out", async () => {
+          const result = await supabase?.auth.signOut();
+          if (result?.error) throw result.error;
+        });
+        setSchoolId(""); navigate("home");
+      } catch (error) { setLoadError(errorMessage(error)); }
+    }
   }
 
   async function refreshData() {
@@ -262,7 +283,7 @@ export default function Page() {
 
   const buttons = observer ? nav : nav.slice(0, 2);
   const activeView = isTeacher && !school ? "memberships" : view === "school_admin" && !managedSchool ? "schools" : view;
-  const viewLabel = activeView === "school_admin" ? "Mantenedor de colegio" : activeView === "governance" ? "Solicitudes" : activeView === "memberships" ? "Mis colegios" : activeView === "schools" ? "Colegios" : nav.find(item => item.id === activeView)?.label;
+  const viewLabel = activeView === "observability" ? "Observabilidad" : activeView === "school_admin" ? "Mantenedor de colegio" : activeView === "governance" ? "Solicitudes" : activeView === "memberships" ? "Mis colegios" : activeView === "schools" ? "Colegios" : nav.find(item => item.id === activeView)?.label;
   const visibleFiltered = visibleCycles.filter(cycle => {
     const status = statusOf(cycleVisits(data, cycle.id));
     return (filter === "all" || status === filter) && (!search || [data.teachers.find(t => t.id === cycle.teacher_id)?.name, data.courses.find(c => c.id === cycle.course_id)?.name].join(" ").toLowerCase().includes(search.toLowerCase()));
@@ -280,6 +301,7 @@ export default function Page() {
         {!superadmin && <p className="nav-label">Espacio de trabajo</p>}
         {school && buttons.map(item => <button className={activeView === item.id ? "nav-link active" : "nav-link"} key={item.id} onClick={() => navigate(item.id)}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
         {isTeacher ? <button className={activeView === "memberships" ? "nav-link active" : "nav-link"} onClick={() => navigate("memberships")}><span aria-hidden="true">▧</span>Mis colegios</button> : <><p className="nav-label admin-label">Administración</p><button className={activeView === "schools" || activeView === "school_admin" ? "nav-link active" : "nav-link"} onClick={() => navigate("schools")}><span aria-hidden="true">▧</span>{profile.role === "directivo" ? "Mi colegio" : "Colegios"}</button><button className={activeView === "governance" ? "nav-link active" : "nav-link"} onClick={() => navigate("governance")}><span aria-hidden="true">♙</span>{superadmin ? "Perfiles y solicitudes" : "Solicitudes de docentes"}</button></>}
+        {superadmin && <button className={activeView === "observability" ? "nav-link active" : "nav-link"} onClick={() => navigate("observability")}><span aria-hidden="true">◎</span>Observabilidad</button>}
       </nav>
       <div className="sidebar-bottom">
         {demo && <div className="demo-control"><small>Demostración · datos ficticios</small><select aria-label="Rol de demostración" value={demoRole} onChange={e => { setDemoRole(e.target.value as ProfileRole); setSchoolId(""); navigate("home"); setForm(null); }}>{Object.entries(profileLabels).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></div>}
@@ -289,9 +311,9 @@ export default function Page() {
       </div>
     </aside>
     <main className="main">
-      <div className="topbar"><span>{activeView === "schools" || activeView === "school_admin" || activeView === "governance" ? "Administración" : activeView === "memberships" ? "Mi cuenta" : school ? school.name : "Administración"} <span className="muted">/</span> {viewLabel}</span><div className="row-between">{!demo && <button className="text-button small" onClick={() => refreshData().catch(error => setLoadError(errorMessage(error)))}>Actualizar</button>}{demo && <span className="pill">Modo demostración</span>}</div></div>
+      <div className="topbar"><span>{activeView === "schools" || activeView === "school_admin" || activeView === "governance" || activeView === "observability" ? "Administración" : activeView === "memberships" ? "Mi cuenta" : school ? school.name : "Administración"} <span className="muted">/</span> {viewLabel}</span><div className="row-between">{!demo && activeView !== "observability" && <button className="text-button small" onClick={() => refreshData().catch(error => setLoadError(errorMessage(error)))}>Actualizar</button>}{demo && <span className="pill">Modo demostración</span>}</div></div>
       <div className="content">
-        {activeView === "school_admin" && managedSchool ? <SchoolMaintenance key={managedSchool.id} data={data} school={managedSchool} onGovernance={govern} onBack={() => navigate("schools")} /> : activeView === "governance" ? <GovernancePanel data={data} actor={actor} onGovernance={govern} /> : activeView === "memberships" ? <>{heading("Mis colegios", "Administra tus vínculos con establecimientos institucionales y privados.")}<MembershipsView data={data} profile={profile} onGovernance={govern} onChoose={chooseSchool} demo={demo} /></> : activeView === "schools" || !school ? <>
+        {activeView === "observability" && superadmin ? <ObservabilityPanel profiles={data.profiles} demo={demo} /> : activeView === "school_admin" && managedSchool ? <SchoolMaintenance key={managedSchool.id} data={data} school={managedSchool} onGovernance={govern} onBack={() => navigate("schools")} /> : activeView === "governance" ? <GovernancePanel data={data} actor={actor} onGovernance={govern} /> : activeView === "memberships" ? <>{heading("Mis colegios", "Administra tus vínculos con establecimientos institucionales y privados.")}<MembershipsView data={data} profile={profile} onGovernance={govern} onChoose={chooseSchool} demo={demo} /></> : activeView === "schools" || !school ? <>
           {heading(profile.role === "directivo" ? "Mi colegio" : "Colegios", superadmin ? "Administra colegios institucionales y privados, responsables y accesos." : "Administra los establecimientos a los que acompañas.", canAddSchool && <button className="primary" onClick={() => openForm("school")}>+ Agregar colegio</button>)}
           {!schoolCards.length ? <Empty title="Aún no hay colegios" detail={canAddSchool ? "Registra un establecimiento para comenzar." : "El superadmin debe habilitar tu colegio."} action={canAddSchool && <button className="primary" onClick={() => openForm("school")}>Agregar colegio</button>} /> : <div className="school-grid">{schoolCards.map(item => {
             const workspace = data.workspaces.find(w => w.id === item.workspace_id);

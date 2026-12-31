@@ -38,6 +38,12 @@ La cuenta inicial de superadmin se autoriza mediante una invitación puntual en 
 
 Consulta el [requerimiento de registro y gobernanza](docs/REQUERIMIENTO_REGISTRO_Y_GOBERNANZA.md) para los criterios de aceptación.
 
+## Observabilidad
+
+El perfil Superadmin puede consultar **Observabilidad** para revisar sesiones autenticadas, última actividad, errores técnicos, advertencias y operaciones lentas. Los accesos se atribuyen a la identidad y al momento de inicio de sesión registrados por Supabase Auth. Los errores incluyen operación, código, duración, versión desplegada y un ID de evento, sin registrar contraseñas, códigos privados, parámetros de solicitudes ni contenido académico.
+
+Los diagnósticos usan la base existente y se conservan durante 90 días. La ingestión está acotada a 200 registros anónimos y 2.000 autenticados por día, con un máximo de 100 por cuenta. Supabase Cron limpia diariamente los registros vencidos. Si falla el almacenamiento, la ruta `/api/observability` emite un diagnóstico estructurado en los [logs de Vercel](https://vercel.com/docs/logs/runtime) y el navegador reintenta la entrega. Los [logs nativos de Supabase Auth](https://supabase.com/docs/guides/auth/audit-logs) complementan las sesiones que llegaron a la aplicación. La observabilidad no requiere otro servicio ni credenciales adicionales.
+
 ## Reglas de negocio
 
 1. El proceso pertenece a un colegio, docente, curso y rúbrica. Solo puede haber un proceso abierto por combinación docente/curso. Las referencias deben pertenecer al mismo colegio.
